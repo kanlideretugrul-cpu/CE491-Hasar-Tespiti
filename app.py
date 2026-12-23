@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import io
+from hashlib import sha256
 import re
 from datetime import date, datetime
 from pathlib import Path
@@ -50,7 +51,6 @@ apply_theme()
 MAX_BYTES = 15 * 1024 * 1024
 GRADE_OPTIONS = ["O", "A", "B", "C", "D", "Sıva / Kapsam Dışı"]
 ELEMENT_TYPE_OPTIONS = ["Kolon", "Kiriş", "Perde", "Merdiven", "Döşeme", "Dolgu Duvar", "Dış Cephe"]
-STRUCTURAL_LEVELS = ["İncelenemedi", "Hasarsız / O", "Hafif / A", "Orta / B", "Ağır / C", "Çok Ağır / D"]
 CITY_PRESETS = {
     "— Hızlı konum seç —": None,
     "Gebze / Kocaeli (GTÜ)": (40.8027, 29.4307),
@@ -380,7 +380,7 @@ building_info = {
 # ==============================================================================
 section_header("02", "Hasar Analizi")
 
-# --- 2.1 Dışarıdan İnceleme (Görseldeki tüm adımlar eksiksiz + ek gözlemler) ---
+# --- 2.1 Dışarıdan İnceleme ---
 step_label("2.1", "Dışarıdan inceleme")
 
 ext_left, ext_right = st.columns(2, gap="medium")
@@ -424,54 +424,7 @@ with ext_right:
         ext_blocked = yesno_radio("Üniform oturma bina kullanımını engelliyor mu?", key=f"ext_blocked_{nonce}")
 
 with st.container(border=True):
-    st.markdown("**Ek Dış İnceleme, Eğilme, Zemin, Cephe ve Kat Gözlemleri**")
-    ex1, ex2, ex3 = st.columns(3)
-    with ex1:
-        ext_unsafe = yesno_radio("İç inceleme tehlikeli mi?", key=f"ext_unsafe_{nonce}")
-    with ex2:
-        ext_tilting = st.selectbox(
-            "Eğilme / Şakülden Sapma Durumu",
-            ["Gözlenmedi", "Hafif", "Belirgin", "Ağır", "Bilinmiyor"],
-            key=f"ext_tilting_{nonce}",
-        )
-    with ex3:
-        ext_facade = st.selectbox(
-            "Dış Cephe Hasarları",
-            [
-                "Hasarsız",
-                "Hafif sıva / kaplama çatlağı",
-                "Dış dolgu duvar hasarı / düşme riski",
-                "Ağır cephe / parapet / kalkan duvar hasarı",
-                "Bilinmiyor",
-            ],
-            key=f"ext_facade_{nonce}",
-        )
-
-    ext_ground = st.multiselect(
-        "Zemin Deformasyonları",
-        [
-            "Gözlenmedi",
-            "Zemin yarılması / çatlaması",
-            "Sıvılaşma belirtisi",
-            "Şev kayması / heyelan",
-            "Temel çevresinde oturma / boşluk",
-        ],
-        default=["Gözlenmedi"],
-        key=f"ext_ground_{nonce}",
-    )
-    eg1, eg2 = st.columns(2)
-    ext_floor_notes = eg1.text_area(
-        "Dışarıdan Kat İncelemesi (Yumuşak kat, giriş/ara kat dış gözlemi)",
-        height=76,
-        key=f"ext_floor_notes_{nonce}",
-        placeholder="Örn. Giriş katında dolgu duvar açıklığı fazla, 1. kat köşe kolonunda dıştan gözlenen çatlak…",
-    )
-    ext_notes = eg2.text_area(
-        "Dış İnceleme Genel Açıklama",
-        height=76,
-        key=f"ext_notes_{nonce}",
-        placeholder="Dış incelemeye ait ek mühendis gözlemleri…",
-    )
+    ext_unsafe = yesno_radio("İç inceleme tehlikeli mi?", key=f"ext_unsafe_{nonce}")
 
 exterior_inputs = {
     "full": ext_full,
@@ -481,163 +434,11 @@ exterior_inputs = {
     "settlement": ext_settlement,
     "blocked": ext_blocked,
     "unsafe": ext_unsafe,
-    "tilting": ext_tilting,
-    "ground_deformations": ext_ground,
-    "facade_damage": ext_facade,
-    "floor_exterior_notes": ext_floor_notes.strip(),
-    "exterior_notes": ext_notes.strip(),
 }
 
 
-# --- 2.2 İçeriden İnceleme ---
-step_label("2.2", "İçeriden inceleme")
-
-with st.container(border=True):
-    int_status_choice = st.radio(
-        "İçeriden inceleme durumu",
-        [
-            "Tam — İçeriden inceleme yapıldı",
-            "Kısmen — Kısmi inceleme yapılabildi",
-            "Yapılamadı — İçeriden inceleme gerçekleştirilemedi",
-        ],
-        horizontal=True,
-        key=f"int_performed_{nonce}",
-    )
-    int_performed = int_status_choice.split(" — ")[0]
-
-    int_unable_reason = ""
-    int_unable_notes = ""
-    if int_performed != "Tam":
-        u1, u2 = st.columns([1, 1.6])
-        int_unable_reason = u1.selectbox(
-            "İncelemenin gerçekleştirilememe / kısıt nedeni",
-            [
-                "Güvenlik / göçme riski",
-                "Bina kilitli / erişim sağlanamadı",
-                "Malik / yönetici izni alınamadı",
-                "Enkaz / su baskını / fiziksel engel",
-                "Diğer",
-            ],
-            key=f"int_unable_reason_{nonce}",
-        )
-        int_unable_notes = u2.text_input(
-            "Kısıt açıklaması",
-            key=f"int_unable_notes_{nonce}",
-            placeholder="Hangi katlara/bölümlere girilemediğini belirtin…",
-        )
-
-    int_col = int_beam = int_wall = int_slab = int_stair = int_infill = "İncelenemedi"
-    int_crack = int_crush = int_rebar = "Gözlenmedi"
-    int_notes = ""
-    int_critical_floor = None
-    int_complete = False
-    int_nonstructural = None
-    int_permit_date = None
-    int_law4708 = None
-
-    if int_performed != "Yapılamadı":
-        st.markdown("**Taşıyıcı ve Yapısal Olmayan Eleman Gözlemleri**")
-        ic1, ic2, ic3 = st.columns(3)
-        int_col = ic1.selectbox("Kolon Hasarı", STRUCTURAL_LEVELS, index=1, key=f"int_col_{nonce}")
-        int_beam = ic2.selectbox("Kiriş Hasarı", STRUCTURAL_LEVELS, index=1, key=f"int_beam_{nonce}")
-        int_wall = ic3.selectbox(
-            "Perde Duvar Hasarı",
-            ["Mevcut Değil / İncelenemedi", "Hasarsız / O", "Hafif / A", "Orta / B", "Ağır / C", "Çok Ağır / D"],
-            key=f"int_wall_{nonce}",
-        )
-
-        ic4, ic5, ic6 = st.columns(3)
-        int_slab = ic4.selectbox(
-            "Döşeme Hasarı",
-            ["Hasarsız", "Hafif çatlak", "Orta düzey hasar", "Ağır hasar / sehim", "İncelenemedi"],
-            key=f"int_slab_{nonce}",
-        )
-        int_stair = ic5.selectbox("Merdiven Hasarı", STRUCTURAL_LEVELS, index=1, key=f"int_stair_{nonce}")
-        int_infill = ic6.selectbox(
-            "Dolgu Duvar Hasarı",
-            ["Hasarsız", "Sıva / kılcal çatlak", "X-şekilli kesme çatlağı", "Düzlem dışı ayrılma / devrilme", "İncelenemedi"],
-            key=f"int_infill_{nonce}",
-        )
-
-        ic7, ic8, ic9 = st.columns(3)
-        int_crack = ic7.selectbox(
-            "Beton Çatlakları",
-            ["Gözlenmedi", "Kılcal (< 0,2 mm)", "İnce (0,2–1,0 mm)", "Geniş (1,0–3,0 mm)", "Çok geniş (> 3,0 mm)"],
-            key=f"int_crack_{nonce}",
-        )
-        int_crush = ic8.selectbox(
-            "Beton Ezilmesi / Kabuk Dökülmesi",
-            ["Gözlenmedi", "Yerel kabuk dökülmesi", "Yaygın kabuk dökülmesi", "Çekirdek beton ezilmesi"],
-            key=f"int_crush_{nonce}",
-        )
-        int_rebar = ic9.selectbox(
-            "Donatı Hasarı",
-            ["Gözlenmedi", "Donatı açığa çıkmış", "Etriye açılması / sıyrılma", "Donatı burkulması", "Donatı kopması"],
-            key=f"int_rebar_{nonce}",
-        )
-
-        st.divider()
-        st.markdown("**EK-1 Kategori 1 İç İnceleme ve Ruhsat Bilgileri**")
-        ek1_a, ek1_b = st.columns(2)
-        fl_opts = floor_choices(b_floors)
-        int_critical_floor = ek1_a.selectbox(
-            "Uzman tarafından belirlenen en hasarlı (kritik) kat",
-            fl_opts,
-            index=1 if len(fl_opts) > 1 else 0,
-            key=f"int_crit_floor_{nonce}",
-        )
-        with ek1_b:
-            int_nonstructural = yesno_radio("Taşıyıcı olmayan elemanlarda deprem hasarı var mı?", key=f"int_nonstruct_{nonce}")
-
-        ek2_a, ek2_b = st.columns(2)
-        with ek2_a:
-            permit_known = st.checkbox("Yapı ruhsat tarihi biliniyor", key=f"int_permit_known_{nonce}")
-            if permit_known:
-                int_permit_date = st.date_input(
-                    "İnşaat ruhsat tarihi",
-                    value=date(max(1950, min(b_year, date.today().year)), 1, 1),
-                    min_value=date(1900, 1, 1),
-                    max_value=date.today(),
-                    key=f"int_permit_date_{nonce}",
-                )
-        with ek2_b:
-            int_law4708 = yesno_radio("4708 sayılı Yapı Denetimi Kanunu kapsamında mı?", key=f"int_law4708_{nonce}")
-
-        int_complete = st.checkbox(
-            "Tüm taşıyıcı sistemler, merdivenler ve en hasarlı kat değerlendirilmiştir; kayıtlar eksiksizdir.",
-            key=f"int_complete_{nonce}",
-        )
-        int_notes = st.text_area(
-            "İç İnceleme Açıklaması / Mühendis Notları",
-            height=72,
-            key=f"int_notes_{nonce}",
-            placeholder="İç mekan taşıyıcı ve yapısal olmayan elemanlara ilişkin ek değerlendirmeler…",
-        )
-
-interior_inputs = {
-    "performed": int_performed,
-    "unable_reason": int_unable_reason,
-    "unable_notes": int_unable_notes.strip(),
-    "column_damage": int_col,
-    "beam_damage": int_beam,
-    "shear_wall_damage": int_wall,
-    "slab_damage": int_slab,
-    "stair_damage": int_stair,
-    "infill_damage": int_infill,
-    "crack_observation": int_crack,
-    "concrete_crushing": int_crush,
-    "rebar_damage": int_rebar,
-    "critical_floor": int_critical_floor,
-    "complete": int_complete,
-    "nonstructural": int_nonstructural,
-    "permit_date": int_permit_date,
-    "law4708": int_law4708,
-    "interior_notes": int_notes.strip(),
-}
-
-
-# --- 2.3 Fotoğraf Üzerinden Yapay Zekâ Destekli Hasar Analizi ---
-step_label("2.3", "Fotoğraf üzerinden yapay zekâ destekli hasar analizi")
+# --- 2.2 Fotoğraf Üzerinden Yapay Zekâ Destekli Hasar Analizi ---
+step_label("2.2", "Fotoğraf üzerinden yapay zekâ destekli hasar analizi")
 
 with st.container(border=True):
     up_top_l, up_top_r = st.columns([3, 1.1])
@@ -866,15 +667,41 @@ else:
     st.info("Henüz analiz edilmiş fotoğraf yok. Yukarıdan bir veya birden fazla hasar fotoğrafı yükleyip analiz edebilirsiniz.")
 
 
-# --- 2.4 Genel Bina Hasar Değerlendirmesi ---
-step_label("2.4", "Genel bina hasar değerlendirmesi")
+# --- 2.3 Genel Bina Hasar Değerlendirmesi ---
+step_label("2.3", "Genel bina hasar değerlendirmesi")
 
-assessment = evaluate_building_assessment(
-    building_info=building_info,
-    exterior_inputs=exterior_inputs,
-    interior_inputs=interior_inputs,
-    photo_records=photo_records,
-)
+# Never infer an inspection or a complete inventory from uploaded photos.
+interior_inputs = {"performed": "Belirtilmedi", "complete": False}
+assessment = evaluate_building_assessment(building_info, exterior_inputs, interior_inputs, photo_records)
+elements = assessment["aggregated_elements"]
+if assessment["internal_used"] and elements:
+    # Ask only for evidence required by the existing EK-1 branch.
+    with st.popover("EK-1 hesabını tamamla"):
+        floors = [f for f in fl_list if any(e["floor"] == f and e["element_type"] in ("Kolon", "Perde") for e in elements)]
+        if not floors:
+            st.info("Kritik kat için kolon veya perde kaydı gerekli.")
+        else:
+            floor = st.selectbox("Kritik kat", floors, index=None, placeholder="Kat seçin", key=f"critical_{nonce}")
+            interior_inputs["critical_floor"] = floor
+            if floor:
+                vertical = [e["confirmed_grade"] for e in elements
+                            if e["floor"] == floor and e["element_type"] in ("Kolon", "Perde")]
+                if all(e["confirmed_grade"] == "O" for e in elements):
+                    interior_inputs["nonstructural"] = yesno_radio("Taşıyıcı olmayan elemanlarda deprem hasarı var mı?", f"nonstruct_{nonce}")
+                if "D" in vertical or vertical.count("C") >= 2:
+                    interior_inputs["permit_date"] = st.date_input(
+                        "İnşaat ruhsat tarihi", value=None, min_value=date(1900, 1, 1),
+                        max_value=date.today(), key=f"permit_{nonce}")
+                    interior_inputs["law4708"] = yesno_radio("4708 kapsamında mı?", f"law_{nonce}")
+                scope = (nonce, b_code, b_name, b_floors, b_area, floor,
+                         [(e["floor"], e["element_code"], e["element_type"], e["confirmed_grade"], e["filename"]) for e in elements])
+                interior_inputs["complete"] = st.checkbox(
+                    "Kritik kat dahil tüm taşıyıcıları ve merdivenleri inceledim. Kayıtlar eksiksiz.",
+                    key="verified_" + sha256(repr(scope).encode()).hexdigest())
+                if interior_inputs["complete"]:
+                    interior_inputs["performed"] = "Tam"
+                assessment = evaluate_building_assessment(building_info, exterior_inputs, interior_inputs, photo_records)
+
 st.session_state["last_display_grade"] = assessment.get("display_grade")
 
 result_card(
@@ -927,7 +754,7 @@ section_header("03", "Bina Hasar İnceleme Raporu")
 
 with st.container(border=True):
     st.markdown(
-        "Tüm bina bilgileri, konum koordinatları, harita görüntüsü, 3B temsili bina modeli, dış/iç inceleme bulguları, "
+        "Tüm bina bilgileri, konum koordinatları, harita görüntüsü, 3B temsili bina modeli, dış inceleme bulguları, "
         "fotoğraf bazlı yapay zekâ sınıflandırmaları, manuel düzeltmeler ve genel değerlendirme tek bir akademik PDF raporunda birleştirilir."
     )
     rep_c1, rep_c2 = st.columns([1, 1.8])

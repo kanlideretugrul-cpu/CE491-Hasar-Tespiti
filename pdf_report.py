@@ -316,9 +316,7 @@ def generate_building_pdf(
     pdf.set_y(y_vis + box_h + 4)
 
     # --- Section 3: Exterior Inspection ---
-    pdf.section_heading("3", "Dışarıdan İnceleme Sonuçları")
-    ground_list = exterior_inputs.get("ground_deformations") or []
-    ground_str = ", ".join(ground_list) if ground_list else "Gözlenmedi / Belirtilmedi"
+    pdf.section_heading("3", "Dış İnceleme ve EK-1 Bilgileri")
     drift_val = exterior_inputs.get("drift")
     drift_str = (
         f"{_fmt_num(drift_val, '', digits=4)} (%{drift_val * 100:.2f})"
@@ -334,48 +332,22 @@ def generate_building_pdf(
             ("Üniform oturma / kat yüksekliği (h_u/h)", _fmt_num(exterior_inputs.get("settlement"), "", digits=3)),
             ("Üniform oturma bina kullanımını engelliyor mu?", _fmt_bool(exterior_inputs.get("blocked"))),
             ("İç inceleme tehlikeli mi?", _fmt_bool(exterior_inputs.get("unsafe"))),
-            ("Eğilme / Şakülden Sapma Durumu", _clean_text(exterior_inputs.get("tilting"))),
-            ("Zemin Deformasyonları", ground_str),
-            ("Dış Cephe Hasarları", _clean_text(exterior_inputs.get("facade_damage"))),
-            ("Dışarıdan Kat İncelemesi Gözlemleri", _clean_text(exterior_inputs.get("floor_exterior_notes"))),
-            ("Dış İnceleme Genel Açıklaması", _clean_text(exterior_inputs.get("exterior_notes"))),
             ("Dış İnceleme EK-1 Değerlendirme Sonucu", _clean_text(assessment.get("exterior_result", {}).get("reason"))),
         ]
     )
 
-    # --- Section 4: Interior Inspection ---
-    pdf.section_heading("4", "İçeriden İnceleme Sonuçları")
-    performed = interior_inputs.get("performed", "Tam")
-    int_rows: list[tuple[str, str]] = [
-        ("İçeriden İnceleme Durumu", performed),
-    ]
-    if performed != "Tam":
-        int_rows.append(("İnceleme Kısıtı / Yapılamama Nedeni", _clean_text(interior_inputs.get("unable_reason"))))
-        int_rows.append(("Kısıt Açıklaması", _clean_text(interior_inputs.get("unable_notes"))))
-    if performed != "Yapılamadı":
-        int_rows.extend(
-            [
-                ("Kolon Hasarı", _clean_text(interior_inputs.get("column_damage"))),
-                ("Kiriş Hasarı", _clean_text(interior_inputs.get("beam_damage"))),
-                ("Perde Duvar Hasarı", _clean_text(interior_inputs.get("shear_wall_damage"))),
-                ("Döşeme Hasarı", _clean_text(interior_inputs.get("slab_damage"))),
-                ("Merdiven Hasarı", _clean_text(interior_inputs.get("stair_damage"))),
-                ("Dolgu Duvar Hasarı", _clean_text(interior_inputs.get("infill_damage"))),
-                ("Beton Çatlakları Gözlemi", _clean_text(interior_inputs.get("crack_observation"))),
-                ("Beton Ezilmesi / Kabuk Dökülmesi", _clean_text(interior_inputs.get("concrete_crushing"))),
-                ("Donatı Hasarı", _clean_text(interior_inputs.get("rebar_damage"))),
-                ("En Hasarlı (Kritik) Kat", _clean_text(interior_inputs.get("critical_floor"))),
-                ("Tüm Taşıyıcılar ve En Hasarlı Kat Eksiksiz Onayı", _fmt_bool(interior_inputs.get("complete"))),
-                ("Taşıyıcı Olmayan Elemanlarda Deprem Hasarı", _fmt_bool(interior_inputs.get("nonstructural"))),
-                ("İnşaat Ruhsat Tarihi", _clean_text(interior_inputs.get("permit_date"), "Bilinmiyor")),
-                ("4708 Sayılı Yapı Denetimi Kanunu Kapsamı", _fmt_bool(interior_inputs.get("law4708"))),
-                ("İç İnceleme Mühendis Notları", _clean_text(interior_inputs.get("interior_notes"))),
-            ]
-        )
-    pdf.kv_table(int_rows)
+    if interior_inputs.get("critical_floor"):
+        rows = [("Kritik kat", str(interior_inputs["critical_floor"])),
+                ("Eksiksiz inceleme onayı", _fmt_bool(interior_inputs.get("complete")))]
+        if "nonstructural" in interior_inputs:
+            rows.append(("Taşıyıcı olmayan elemanlarda deprem hasarı", _fmt_bool(interior_inputs["nonstructural"])))
+        if "permit_date" in interior_inputs:
+            rows.extend([("Ruhsat tarihi", _clean_text(interior_inputs.get("permit_date"), "Bilinmiyor")),
+                         ("4708 kapsamı", _fmt_bool(interior_inputs.get("law4708")))])
+        pdf.kv_table(rows)
 
-    # --- Section 5: Photo-based AI Analysis & Manual Overrides ---
-    pdf.section_heading("5", f"Fotoğraf Bazlı Yapay Zekâ Hasar Analizi ({len(photo_records)} Fotoğraf)")
+    # --- Section 4: Photo-based AI Analysis & Manual Overrides ---
+    pdf.section_heading("4", f"Fotoğraf Bazlı Yapay Zekâ Hasar Analizi ({len(photo_records)} Fotoğraf)")
     if not photo_records:
         pdf.set_font("DejaVu", "I", 8.8)
         pdf.set_text_color(90, 105, 122)
@@ -506,8 +478,8 @@ def generate_building_pdf(
             pdf.multi_cell(rw, 4.1, "\n".join(details))
             pdf.set_y(y_c + card_h + 3)
 
-    # --- Section 6: Overall Building Damage Assessment & Conclusion ---
-    pdf.section_heading("6", "Genel Bina Hasar Değerlendirmesi ve Sonuç")
+    # --- Section 5: Overall Building Damage Assessment & Conclusion ---
+    pdf.section_heading("5", "Genel Bina Hasar Değerlendirmesi ve Sonuç")
     grade_display = assessment.get("display_grade") or "Sınıf Atanmadı"
     basis = assessment.get("grade_basis", "")
     reason = assessment.get("display_reason", "—")

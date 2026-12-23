@@ -135,11 +135,11 @@ def hero_header():
         """<div class="ce-hero">
             <div class="ce-kicker">Gebze Teknik Üniversitesi · İnşaat Mühendisliği · CE491 · Model 6.2</div>
             <h1>Bina Hasar Tespit ve Analiz Programı</h1>
-            <p>Deprem sonrası betonarme yapılar için bina bilgileri, etkileşimli konum haritası, dinamik 3B bina modeli, dış/iç mühendislik incelemesi, yapay zekâ destekli fotoğraf analizi ve otomatik PDF raporlama tek sayfada.</p>
+            <p>Deprem sonrası betonarme yapılar için bina bilgileri, etkileşimli konum haritası, dinamik 3B bina modeli, dış inceleme, yapay zekâ destekli fotoğraf analizi ve otomatik PDF raporlama tek sayfada.</p>
         </div>
         <div class="ce-flow">
             <div class="ce-flow-item"><small>Aşama 01</small><b>Bina Bilgileri, Harita ve 3B Model</b></div>
-            <div class="ce-flow-item"><small>Aşama 02</small><b>Dış / İç İnceleme ve YZ Fotoğraf Analizi</b></div>
+            <div class="ce-flow-item"><small>Aşama 02</small><b>Dış İnceleme ve YZ Fotoğraf Analizi</b></div>
             <div class="ce-flow-item"><small>Aşama 03</small><b>Genel Değerlendirme ve PDF Raporu</b></div>
         </div>""",
         unsafe_allow_html=True,
