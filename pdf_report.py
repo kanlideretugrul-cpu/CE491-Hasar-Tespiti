@@ -1,204 +1,97 @@
-"""Academic & engineering Turkish-UTF8 PDF report generator for CE491 Building Damage Assessment."""
-from __future__ import annotations
+"""CE491 printable report. All grades and counts come from the existing assessment."""
 
+from __future__ import annotations
 import io
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
-from fpdf import FPDF
 from PIL import Image, ImageOps
-
-from assessment_engine import DISCLAIMER_TEXT
+from assessment_engine import DISCLAIMER_TEXT, extract_structural_element_rows
+from building_rules import GRADES
 from building_3d import building_dimensions, render_building_3d_png
 from map_component import render_static_map_png
+from reportlab.lib.utils import ImageReader
+from reportlab.pdfgen.canvas import Canvas
+from reportlab.lib.colors import HexColor
+from reportlab.pdfbase import pdfmetrics as fm
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.lib.utils import simpleSplit
+from reportlab.graphics.barcode.qr import QrCodeWidget
+from reportlab.graphics.shapes import Drawing
+from reportlab.graphics import renderPDF
+
+N = "#142D46"
+G = "#506276"
+L = "#D4DFE7"
+P = "#F0F4F7"
+W = "#FFFFFF"
+R = "#A82035"
+colors = dict(zip("OABCD", ["#137457", "#2365B2", "#FFCF53", "#CC531A", R]))
+
+# Use the fonts shipped with matplotlib on Streamlit Cloud.
+fonts = Path(matplotlib.get_data_path()) / "fonts" / "ttf"
+for key, file in [("r", "DejaVuSans.ttf"), ("b", "DejaVuSans-Bold.ttf")]:
+    fm.registerFont(TTFont(key, str(fonts / file)))
 
 
-GRADE_RGB = {
-    "Hasarsız": (8, 127, 114),
-    "Az hasarlı": (38, 115, 170),
-    "Orta hasarlı": (173, 107, 18),
-    "Ağır hasarlı": (195, 75, 24),
-    "Acil yıktırılacak": (180, 35, 54),
-    "Yıkık": (118, 36, 55),
-    "O": (8, 127, 114),
-    "A": (38, 115, 170),
-    "B": (173, 107, 18),
-    "C": (195, 75, 24),
-    "D": (180, 35, 54),
-}
+def clean(value, default="—"):
+    return " ".join(str(value).split()) or default if value is not None else default
 
 
-def _find_font_paths() -> tuple[Path, Path, Path]:
-    """Locate bundled DejaVuSans Unicode TTF fonts (guaranteed Turkish UTF-8 support)."""
-    mpl_ttf = Path(matplotlib.get_data_path()) / "fonts" / "ttf"
-    candidates = [
-        mpl_ttf,
-        Path("/usr/share/fonts/truetype/dejavu"),
-        Path("/usr/share/fonts/TTF"),
-    ]
-    for folder in candidates:
-        reg = folder / "DejaVuSans.ttf"
-        bold = folder / "DejaVuSans-Bold.ttf"
-        italic = folder / "DejaVuSans-Oblique.ttf"
-        if reg.is_file() and bold.is_file():
-            return reg, bold, italic if italic.is_file() else reg
-    raise FileNotFoundError("Türkçe karakter destekli DejaVuSans fontu bulunamadı.")
+def num(value, digits=2):
+    return "—" if value is None else f"{value:.{digits}f}".replace(".", ",")
 
 
-def _fmt_bool(val: Any) -> str:
-    if val is True:
-        return "Evet"
-    if val is False:
-        return "Hayır"
-    return "Bilinmiyor"
+def yn(value):
+    return "Bilinmiyor" if value is None else ("Evet" if value else "Hayır")
 
 
-def _fmt_num(val: Any, suffix: str = "", digits: int = 3) -> str:
-    if val is None or val == "":
-        return "Ölçülmedi"
-    try:
-        f = float(val)
-        text = f"{f:.{digits}f}".rstrip("0").rstrip(".").replace(".", ",")
-        return f"{text}{suffix}"
-    except Exception:
-        return str(val)
+def floor_text(value):
+    s = clean(value)
+    if s.isdigit():
+        return s + ". Kat"
+    return s + " Kat" if s in ("Zemin", "Bodrum") else s
 
 
-def _clean_text(val: Any, fallback: str = "—") -> str:
-    if val is None:
-        return fallback
-    s = str(val).strip()
-    return s if s else fallback
+def fit(s, w, font="r", size=10):
+    if fm.stringWidth(s, font, size) <= w:
+        return s
+    lo, hi = 0, len(s)
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        if fm.stringWidth(s[:mid] + "…", font, size) <= w:
+            lo = mid
+        else:
+            hi = mid - 1
+    return s[:lo] + "…"
 
 
-def _prepare_jpeg_bytes(raw: bytes, max_px: int = 900) -> tuple[bytes, int, int]:
-    """Convert raw image bytes to EXIF-oriented, RGB JPEG bytes with safe dimensions."""
-    img = ImageOps.exif_transpose(Image.open(io.BytesIO(raw))).convert("RGB")
-    img.thumbnail((max_px, max_px))
-    buf = io.BytesIO()
-    img.save(buf, format="JPEG", quality=86)
-    return buf.getvalue(), img.width, img.height
+def wrapped(s, w, font, size):
+    for line in simpleSplit(s, font, size, w):
+        while fm.stringWidth(line, font, size) > w:
+            n = max(1, len(fit(line, w, font, size)) - 1)
+            yield line[:n]
+            line = line[n:]
+        yield line
 
 
-def _render_grade_chart_png(grade_counts: dict[str, int]) -> bytes | None:
-    grades = ["O", "A", "B", "C", "D"]
-    vals = [int(grade_counts.get(g, 0)) for g in grades]
-    if sum(vals) == 0:
-        return None
-    colors = ["#087f72", "#2673aa", "#ad6b12", "#c34b18", "#b42336"]
-    fig, ax = plt.subplots(figsize=(6.0, 2.3), dpi=180)
-    fig.patch.set_facecolor("#ffffff")
-    ax.set_facecolor("#f9fbfe")
-    bars = ax.bar(grades, vals, color=colors, width=0.52, edgecolor="#22364d", linewidth=0.5)
-    for bar, v in zip(bars, vals):
-        if v > 0:
-            ax.text(bar.get_x() + bar.get_width() / 2, v + 0.08, str(v), ha="center", va="bottom", fontsize=9, fontweight="bold", color="#16293f")
-    ax.set_ylim(0, max(vals) + 1.0)
-    ax.set_ylabel("Eleman Sayısı", fontsize=8.5, color="#334a62")
-    ax.set_title("Onaylanan Taşıyıcı Elemanların Hasar Sınıfı Dağılımı", fontsize=9.5, fontweight="bold", color="#16293f")
-    ax.grid(axis="y", linestyle="--", alpha=0.4)
-    ax.spines["top"].set_visible(False)
-    ax.spines["right"].set_visible(False)
-    plt.tight_layout()
-    buf = io.BytesIO()
-    fig.savefig(buf, format="png", dpi=180)
-    plt.close(fig)
-    return buf.getvalue()
+def width_text(r):
+    if r.get("used_mm") is not None:
+        return num(r["used_mm"], 3) + " mm"
+    return {"Atlandı": "Atlandı", "Piksel": "Ölçek yok", "ArUco": "Doğrulanmadı"}.get(
+        r.get("crack_analysis"), "Ölçülmedi"
+    )
 
 
-class BuildingReportPDF(FPDF):
-    """Custom FPDF document with Turkish Unicode fonts, running header, and page-numbered footer."""
-
-    def __init__(self, header_title: str, report_date_str: str):
-        super().__init__(orientation="P", unit="mm", format="A4")
-        self.header_title = header_title
-        self.report_date_str = report_date_str
-        reg, bold, italic = _find_font_paths()
-        self.add_font("DejaVu", "", str(reg))
-        self.add_font("DejaVu", "B", str(bold))
-        self.add_font("DejaVu", "I", str(italic))
-        self.set_auto_page_break(auto=True, margin=18)
-        self.set_margins(15, 18, 15)
-        self.alias_nb_pages()
-
-    def header(self):
-        if self.page_no() == 1:
-            return
-        self.set_font("DejaVu", "B", 8)
-        self.set_text_color(70, 95, 122)
-        self.cell(120, 6, self.header_title, border=0, align="L")
-        self.set_font("DejaVu", "", 8)
-        self.cell(0, 6, f"Tarih: {self.report_date_str}", border=0, align="R", new_x="LMARGIN", new_y="NEXT")
-        self.set_draw_color(205, 218, 232)
-        self.line(15, self.get_y() + 1, 195, self.get_y() + 1)
-        self.ln(4)
-
-    def footer(self):
-        self.set_y(-13)
-        self.set_draw_color(210, 222, 235)
-        self.line(15, self.get_y() - 1, 195, self.get_y() - 1)
-        self.set_font("DejaVu", "I", 7.2)
-        self.set_text_color(100, 118, 138)
-        self.cell(145, 5, "CE491 Araştırma Prototipi · Yapay zekâ çıktıları tek başına resmî hasar tespiti veya güvenlik kararı değildir.", align="L")
-        self.set_font("DejaVu", "B", 7.5)
-        self.cell(0, 5, f"Sayfa {self.page_no()} / {{nb}}", align="R")
-
-    def section_heading(self, num: str, title: str):
-        if self.get_y() > 250:
-            self.add_page()
-        self.ln(3)
-        y = self.get_y()
-        self.set_fill_color(232, 240, 249)
-        self.set_draw_color(36, 99, 160)
-        self.rect(15, y, 180, 8.2, style="F")
-        self.set_fill_color(36, 99, 160)
-        self.rect(15, y, 2.2, 8.2, style="F")
-        self.set_xy(19.5, y + 1.3)
-        self.set_font("DejaVu", "B", 10.5)
-        self.set_text_color(22, 44, 70)
-        self.cell(0, 5.5, f"{num}. {title}", new_x="LMARGIN", new_y="NEXT")
-        self.ln(2.8)
-
-    def kv_table(self, rows: list[tuple[str, str]], label_w: float = 64.0):
-        val_w = 180.0 - label_w
-        for idx, (k, v) in enumerate(rows):
-            text_val = _clean_text(v)
-            self.set_font("DejaVu", "B", 8.5)
-            key_lines = self.multi_cell(label_w - 4, 5.0, k, dry_run=True, output="LINES")
-            self.set_font("DejaVu", "", 8.5)
-            val_lines = self.multi_cell(val_w - 4, 5.0, text_val, dry_run=True, output="LINES")
-            row_h = max(len(key_lines), len(val_lines), 1) * 5.0 + 2.4
-
-            if self.get_y() + row_h > 274:
-                self.add_page()
-
-            y0 = self.get_y()
-            fill = (247, 250, 253) if idx % 2 == 0 else (255, 255, 255)
-            self.set_fill_color(*fill)
-            self.set_draw_color(218, 228, 238)
-            self.rect(15, y0, label_w, row_h, style="DF")
-            self.rect(15 + label_w, y0, val_w, row_h, style="DF")
-
-            self.set_xy(17, y0 + 1.2)
-            self.set_font("DejaVu", "B", 8.5)
-            self.set_text_color(32, 54, 78)
-            self.multi_cell(label_w - 4, 5.0, k, align="L")
-
-            self.set_xy(15 + label_w + 2, y0 + 1.2)
-            self.set_font("DejaVu", "", 8.5)
-            self.set_text_color(28, 40, 54)
-            self.multi_cell(val_w - 4, 5.0, text_val, align="L")
-
-            self.set_y(y0 + row_h)
-        self.ln(2)
-
-
-def _tr_upper(text: str) -> str:
-    return text.replace("i", "İ").replace("ı", "I").upper()
+def photo_reader(data):
+    with Image.open(io.BytesIO(data)) as photo:
+        photo.thumbnail((850, 850))
+        pic = ImageOps.exif_transpose(photo).convert("RGB")
+        buf = io.BytesIO()
+        pic.save(buf, "JPEG", quality=88)
+        return ImageReader(buf)
 
 
 def generate_building_pdf(
@@ -213,355 +106,502 @@ def generate_building_pdf(
     map_png: bytes | None = None,
     model_3d_png: bytes | None = None,
 ) -> bytes:
-    """Generate a complete, academic-grade Turkish UTF-8 PDF building damage inspection report."""
-    dt = inspection_dt or datetime.now()
-    date_str = dt.strftime("%d.%m.%Y %H:%M")
+    buf = io.BytesIO()
+    c = Canvas(buf, pagesize=(595, 842))
+    b = building_info
+    name = clean(b.get("name"), "İsimsiz bina")
+    code = clean(b.get("code"))
+    address = clean(b.get("address"), "Adres belirtilmedi")
+    date_str = (inspection_dt or datetime.now()).strftime("%d.%m.%Y   %H:%M")
+    c.setTitle(name + " | Bina Hasar İnceleme Raporu")
+    c.setAuthor(clean(inspector_name, "GTÜ • CE491"))
+    page = 0
+    photos = list(enumerate(photo_records, 1))
+    elements = assessment["aggregated_elements"]
+    counts = assessment["grade_counts"]
+    grade = assessment.get("display_grade")
+    ek = assessment["ek1_result"]
+    severity = {
+        "Hasarsız": "O",
+        "Az hasarlı": "A",
+        "Orta hasarlı": "C",
+        "Ağır hasarlı": "D",
+        "Acil yıktırılacak": "D",
+        "Yıkık": "D",
+    }
+    accent = colors.get(severity.get(grade), N)
+    # Link photos to the actual counted elements. Repeated views never inflate totals.
+    keys = {
+        (e["floor"], e["element_code"].casefold(), e["element_type"]): e
+        for e in elements
+    }
+    used = []
+    excluded = []
+    representatives = {}
+    for i, r in photos:
+        key = (
+            clean(r.get("floor")),
+            clean(r.get("element_code"), f"E{i:02d}").casefold(),
+            r.get("element_type"),
+        )
+        if key in keys and extract_structural_element_rows([r]):
+            used.append((i, r))
+            if r["final_grade"] == keys[key]["confirmed_grade"]:
+                representatives.setdefault(key, (i, r))
+        else:
+            excluded.append((i, r))
+    highlights = sorted(
+        representatives.values(),
+        key=lambda pair: GRADES.index(pair[1]["final_grade"]),
+        reverse=True,
+    )[:2]
 
-    b_code = _clean_text(building_info.get("code"), "Belirtilmedi")
-    b_name = _clean_text(building_info.get("name"), "İsimsiz Bina")
-    header_title = f"Bina Hasar İnceleme Raporu · {b_code} / {b_name}"
+    def rect(x, y, w, h, col=P, rad=0):
+        c.setFillColor(HexColor(col))
+        c.roundRect(x, 842 - y - h, w, h, rad, fill=1, stroke=0)
 
-    pdf = BuildingReportPDF(header_title=header_title, report_date_str=date_str)
-    pdf.add_page()
+    def line(y, x=40, w=515):
+        rect(x, y, w, 0.65, L)
 
-    # --- Cover Header Banner ---
-    pdf.set_fill_color(22, 44, 70)
-    pdf.rect(15, 14, 180, 35, style="F")
-    pdf.set_xy(20, 17.0)
-    pdf.set_font("DejaVu", "B", 8)
-    pdf.set_text_color(154, 217, 218)
-    pdf.cell(170, 4.5, "GEBZE TEKNİK ÜNİVERSİTESİ · İNŞAAT MÜHENDİSLİĞİ · CE491", new_x="LMARGIN", new_y="NEXT")
-    pdf.set_x(20)
-    pdf.set_font("DejaVu", "B", 15.5)
-    pdf.set_text_color(255, 255, 255)
-    pdf.cell(170, 8.2, "BİNA HASAR İNCELEME RAPORU", new_x="LMARGIN", new_y="NEXT")
-    pdf.set_x(20)
-    pdf.set_font("DejaVu", "", 8.3)
-    pdf.set_text_color(218, 232, 245)
-    meta_line = f"Bina No: {b_code}  |  Bina Adı: {b_name}  |  Tarih: {date_str}"
-    if inspector_name.strip():
-        meta_line += f"  |  İnceleyen: {inspector_name.strip()}"
-    pdf.multi_cell(170, 4.6, meta_line, align="L")
-    pdf.set_y(52.5)
+    def t(x, y, s, z=10, f="r", col=N, right=False, w=None):
+        s = clean(s)
+        limit = w or (x - 40 if right else 555 - x)
+        z = max(min(z, 8), min(z, z * limit / max(1, fm.stringWidth(s, f, z))))
+        s = fit(s, limit, f, z)
+        c.setFillColor(HexColor(col))
+        c.setFont(f, z)
+        if right:
+            x -= fm.stringWidth(s, f, z)
+        c.drawString(x, 842 - y, s)
 
-    # --- Academic / Legal Disclaimer Box ---
-    y_disc = pdf.get_y()
-    pdf.set_fill_color(255, 248, 235)
-    pdf.set_draw_color(217, 155, 42)
-    pdf.set_font("DejaVu", "", 8)
-    disc_lines = pdf.multi_cell(172, 4.4, "ÖNEMLİ UYARI: " + DISCLAIMER_TEXT, dry_run=True, output="LINES")
-    disc_h = len(disc_lines) * 4.4 + 4.5
-    pdf.rect(15, y_disc, 180, disc_h, style="DF")
-    pdf.set_xy(19, y_disc + 2.2)
-    pdf.set_text_color(122, 74, 10)
-    pdf.multi_cell(172, 4.4, "ÖNEMLİ UYARI: " + DISCLAIMER_TEXT)
-    pdf.set_y(y_disc + disc_h + 2)
+    def p(x, y, s, w=515, z=10, lh=14, col=G, f="r", maxlines=3):
+        lines = list(wrapped(s, w, f, z))
+        if len(lines) > maxlines:
+            lines = lines[:maxlines]
+            lines[-1] = fit(lines[-1], w - 12, f, z) + "…"
+        for l in lines:
+            t(x, y, l, z, f, col, w=w)
+            y += lh
+        return y
 
-    # --- Section 1: Building General Info ---
-    pdf.section_heading("1", "Bina Genel Bilgileri")
-    dims = building_dimensions(building_info.get("floors") or 1, building_info.get("area") or 100)
-    lat = float(building_info.get("lat") or 0.0)
-    lon = float(building_info.get("lon") or 0.0)
-    pdf.kv_table(
-        [
-            ("Bina Numarası / Saha Kodu", b_code),
-            ("Bina Adı", b_name),
-            ("İnceleme Tarihi ve Saati", date_str),
-            ("İncelemeyi Yapan", _clean_text(inspector_name, "Belirtilmedi")),
-            ("Adres / Konum Açıklaması", _clean_text(building_info.get("address"))),
-            ("Coğrafi Koordinatlar (Enlem, Boylam)", f"{lat:.6f}°, {lon:.6f}°"),
-            ("Taşıyıcı Sistem", _clean_text(building_info.get("system"), "Betonarme")),
-            ("Özel Sistem / İzolatör / Endüstriyel Yapı", _fmt_bool(building_info.get("special"))),
-            ("Kat Sayısı (Serbest Kat)", _fmt_num(building_info.get("floors"), " kat", digits=0)),
-            ("Taban Alanı ve Temsili Boyutlar", f"{_fmt_num(building_info.get('area'), ' m²', digits=1)}  (Temsili: {dims['width_m']:.1f} × {dims['depth_m']:.1f} m, H ≈ {dims['total_height_m']:.1f} m)"),
-            ("Yapım Yılı", _clean_text(building_info.get("year"))),
-            ("Kullanım Amacı", _clean_text(building_info.get("usage"))),
-            ("Değerlendirme Kapsamı (EK-1)", assessment.get("category_label", "—")),
-        ]
-    )
+    def img(data, x, y, w, h, photo=False):
+        try:
+            reader = photo_reader(data) if photo else ImageReader(io.BytesIO(data))
+            c.drawImage(
+                reader, x, 842 - y - h, w, h, preserveAspectRatio=True, anchor="c"
+            )
+        except (ValueError, OSError, TypeError, Image.DecompressionBombError):
+            t(x + 8, y + h / 2, "Görsel yok", 9, "r", G, w=w - 16)
 
-    # --- Section 2: Map & 3D Model ---
-    pdf.section_heading("2", "Konum Haritası ve 3B Temsili Bina Modeli")
-    if map_png is None:
-        map_png = render_static_map_png(lat, lon, building_label=b_name)
-    if model_3d_png is None:
-        model_3d_png = render_building_3d_png(
-            floors=int(building_info.get("floors") or 1),
-            base_area=float(building_info.get("area") or 100.0),
-            building_name=b_name,
-            damage_grade=assessment.get("display_grade"),
+    def badge(x, y, g):
+        rect(x, y, 27, 23, colors[g], 5)
+        t(x + 8.5, y + 16, g, 13, "b", N if g == "B" else W)
+
+    def top(title):
+        nonlocal page
+        if page:
+            c.showPage()
+        page += 1
+        rect(0, 0, 595, 5, N)
+        t(40, 36, "GTÜ", 16, "b")
+        rect(85, 21, 1, 19, L)
+        t(94, 28, "GEBZE TEKNİK ÜNİVERSİTESİ", 8, "b")
+        t(94, 40, "İnşaat Mühendisliği Bölümü   /   CE491", 8, "r", G)
+        t(555, 29, "BİNA HASAR İNCELEME RAPORU", 9, "b", N, True)
+        t(555, 41, fit(code, 100, "r", 8.5) + "    /    " + date_str, 8.5, "r", G, True)
+        line(54)
+        line(792)
+        t(40, 813, "CE491    /    MODEL 6.2", 8, "b")
+        t(164, 813, "Akademik ön değerlendirme", 8.5, "r", G)
+        t(526, 813, f"{page:02d}  /", 9, "b", N, True)
+        c.doForm("pages")
+        c.bookmarkPage(str(page))
+        c.addOutlineEntry(title, str(page))
+        t(40, 94, title, 24, "b")
+
+    def h(y, s):
+        t(40, y, s, 14, "b")
+
+    def row(x, y, w, l, r):
+        lw = min(w * 0.58, fm.stringWidth(l, "r", 9.2) + 2)
+        t(x, y, l, 9.2, "r", G, w=lw)
+        t(x + w, y, clean(r), 9.5, "b", N, True, w=w - lw - 7)
+        line(y + 8, x, w)
+
+    def location(r):
+        return (
+            clean(r.get("element_code"))
+            + "  /  "
+            + floor_text(r.get("floor"))
+            + " · "
+            + clean(r.get("element_type"))
         )
 
-    if pdf.get_y() + 72 > 274:
-        pdf.add_page()
-    y_vis = pdf.get_y()
-    box_w = 88.0
-    box_h = 62.0
+    def finding(r):
+        return clean(r.get("priority_finding"), "Görsel sınıf tahmini")
 
-    # Left box: Map
-    pdf.set_draw_color(205, 218, 232)
-    pdf.rect(15, y_vis, box_w, box_h)
-    pdf.image(io.BytesIO(map_png), x=16, y=y_vis + 1, w=box_w - 2, h=box_h - 8, keep_aspect_ratio=True)
-    pdf.set_xy(15, y_vis + box_h - 6.2)
-    pdf.set_font("DejaVu", "I", 7.3)
-    pdf.set_text_color(72, 92, 114)
-    pdf.cell(box_w, 5, f"Harita Konumu ({lat:.5f}, {lon:.5f})", align="C")
-
-    # Right box: 3D Model
-    pdf.rect(15 + box_w + 4, y_vis, box_w, box_h)
-    pdf.image(io.BytesIO(model_3d_png), x=15 + box_w + 5, y=y_vis + 1, w=box_w - 2, h=box_h - 8, keep_aspect_ratio=True)
-    pdf.set_xy(15 + box_w + 4, y_vis + box_h - 6.2)
-    pdf.cell(box_w, 5, f"3B Temsili Model ({dims['floors']} Kat · {dims['base_area']:.0f} m²)", align="C")
-
-    pdf.set_y(y_vis + box_h + 4)
-
-    # --- Section 3: Exterior Inspection ---
-    pdf.section_heading("3", "Dış İnceleme ve EK-1 Bilgileri")
-    drift_val = exterior_inputs.get("drift")
-    drift_str = (
-        f"{_fmt_num(drift_val, '', digits=4)} (%{drift_val * 100:.2f})"
-        if drift_val is not None
-        else "Ölçülmedi"
+    top(name)
+    t(40, 115, address + "    /    " + code, 10.5, "r", G)
+    rect(40, 133, 515, 101, "#FBF1F2" if accent == R else P, 8)
+    rect(40, 141, 4, 85, accent)
+    t(56, 155, "BİNA ÖN DEĞERLENDİRMESİ", 9, "b", accent)
+    t(
+        538,
+        155,
+        "EK-1 KURAL SONUCU" if ek.get("grade") else "EK-1 TAMAMLANMADI",
+        9,
+        "b",
+        accent,
+        True,
     )
-    pdf.kv_table(
-        [
-            ("Bina tamamen çökmüş mü? (Göçme durumu)", _fmt_bool(exterior_inputs.get("full"))),
-            ("Bir veya daha fazla katta göçme var mı?", _fmt_bool(exterior_inputs.get("partial"))),
-            ("Kalıcı göreli kat ötelemesi (d/h)", drift_str),
-            ("Temel rijit dönmesi (derece)", _fmt_num(exterior_inputs.get("rotation"), "°", digits=2)),
-            ("Üniform oturma / kat yüksekliği (h_u/h)", _fmt_num(exterior_inputs.get("settlement"), "", digits=3)),
-            ("Üniform oturma bina kullanımını engelliyor mu?", _fmt_bool(exterior_inputs.get("blocked"))),
-            ("İç inceleme tehlikeli mi?", _fmt_bool(exterior_inputs.get("unsafe"))),
-            ("Dış İnceleme EK-1 Değerlendirme Sonucu", _clean_text(assessment.get("exterior_result", {}).get("reason"))),
-        ]
-    )
-
-    if interior_inputs.get("critical_floor"):
-        rows = [("Kritik kat", str(interior_inputs["critical_floor"])),
-                ("Eksiksiz inceleme onayı", _fmt_bool(interior_inputs.get("complete")))]
-        if "nonstructural" in interior_inputs:
-            rows.append(("Taşıyıcı olmayan elemanlarda deprem hasarı", _fmt_bool(interior_inputs["nonstructural"])))
-        if "permit_date" in interior_inputs:
-            rows.extend([("Ruhsat tarihi", _clean_text(interior_inputs.get("permit_date"), "Bilinmiyor")),
-                         ("4708 kapsamı", _fmt_bool(interior_inputs.get("law4708")))])
-        pdf.kv_table(rows)
-
-    # --- Section 4: Photo-based AI Analysis & Manual Overrides ---
-    pdf.section_heading("4", f"Fotoğraf Bazlı Yapay Zekâ Hasar Analizi ({len(photo_records)} Fotoğraf)")
-    if not photo_records:
-        pdf.set_font("DejaVu", "I", 8.8)
-        pdf.set_text_color(90, 105, 122)
-        pdf.multi_cell(0, 5.5, "Bu inceleme kapsamında analiz edilmiş hasar fotoğrafı yüklenmemiştir.")
-        pdf.ln(2)
+    t(55, 187, grade or "Değerlendirme bekleniyor", 24, "b", accent)
+    reason = clean(ek.get("reason"))
+    if not ek.get("grade") and grade and assessment.get("preliminary_reasons"):
+        reason += " " + assessment["preliminary_reasons"][0]
+    p(56, 207, reason, 482, 9.1, 13, N, maxlines=2)
+    p(40, 252, DISCLAIMER_TEXT, 515, 8.9, 12, G, "b")
+    floors = b["floors"]
+    area = b["area"]
+    for x, pairs in [
+        (
+            40,
+            [
+                ("Taşıyıcı sistem", b.get("system")),
+                (
+                    "Kat / taban alanı",
+                    f"{floors} kat / " + num(area).rstrip("0").rstrip(",") + " m²",
+                ),
+                ("Yapım yılı", b.get("year")),
+            ],
+        ),
+        (
+            310,
+            [
+                ("Kullanım amacı", b.get("usage")),
+                ("Kapsam", assessment["category_label"]),
+                ("İnceleyen", inspector_name),
+            ],
+        ),
+    ]:
+        for j, (a, v) in enumerate(pairs):
+            row(x, 302 + j * 25, 245, a, v)
+    h(397, f"Hesaba katılan {len(elements)} taşıyıcı eleman")
+    t(555, 397, f"{len(photos)} fotoğraf   /   {len(excluded)} hariç", 9, "r", G, True)
+    x = 40
+    for j, g in enumerate(GRADES):
+        badge(40 + 105 * j, 417, g)
+        t(76 + 105 * j, 435, str(counts[g]), 16, "b")
+        if counts[g]:
+            w = 515 * counts[g] / len(elements)
+            rect(x, 454, max(0.2, w - 1), 8, colors[g])
+            x += w
+    h(501, "Öne çıkan bulgular")
+    if not highlights:
+        p(40, 534, "Bina hesabına dahil edilen eleman fotoğrafı bulunmuyor.")
+    for x, (i, r) in zip([40, 305], highlights):
+        rect(x, 517, 250, 186, P, 6)
+        img(r.get("image_bytes"), x, 517, 250, 186, True)
+        badge(x + 212, 528, r["final_grade"])
+        t(x, 723, location(r), 10.5, "b", w=250)
+        t(x, 740, finding(r), 9.6, "r", G, w=250)
+        t(
+            x,
+            763,
+            f"Fotoğraf {i}"
+            + ("  /  Saha doğrulaması gerekli" if r.get("control_required") else ""),
+            9,
+            "b",
+            R if r.get("control_required") else G,
+            w=250,
+        )
+    top("Konum ve dış inceleme")
+    t(40, 119, name + "   /   " + address, 10, "r", G)
+    h(159, "Bina konumu")
+    t(305, 159, "Temsili bina modeli", 14, "b")
+    lat, lon = b.get("lat"), b.get("lon")
+    has_coords = lat is not None and lon is not None
+    if map_png is None and has_coords:
+        map_png = render_static_map_png(lat, lon, building_label=name)
+    if model_3d_png is None:
+        model_3d_png = render_building_3d_png(
+            floors, area, building_name=name, damage_grade=grade
+        )
+    for x, data in [(40, map_png), (305, model_3d_png)]:
+        rect(x, 175, 250, 180, P, 5)
+        if data:
+            img(data, x, 175, 250, 180)
+        else:
+            t(x + 12, 254, "Görsel yok")
+    if has_coords:
+        url = f"https://www.google.com/maps/search/?api=1&query={lat:.6f},{lon:.6f}"
+        d = Drawing(67, 67)
+        d.add(QrCodeWidget(url, barWidth=67, barHeight=67, barBorder=4))
+        renderPDF.draw(d, c, 35, 412)
+        c.linkURL(url, (40, 412, 289, 481))
+        t(108, 382, "Haritada aç", 10, "b")
+        t(108, 400, num(lat, 6) + "°  ·  " + num(lon, 6) + "°", 9.4, "r", G)
+        t(108, 416, "QR kodunu tarayın veya tıklayın.", 8.5, "r", G)
     else:
-        # Compact summary table header
-        cols = [
-            ("#", 9),
-            ("Fotoğraf", 38),
-            ("Kat / Eleman", 32),
-            ("Model", 17),
-            ("Nihai", 19),
-            ("Düzeltme", 20),
-            ("YOLO / Genişlik", 45),
+        t(40, 388, "Koordinat belirtilmedi.")
+    dims = building_dimensions(floors, area)
+    t(
+        305,
+        382,
+        "Yaklaşık yükseklik   /   " + num(dims["total_height_m"], 1) + " m",
+        10,
+        "b",
+    )
+    p(
+        305,
+        400,
+        num(dims["width_m"], 1)
+        + " × "
+        + num(dims["depth_m"], 1)
+        + " m boyutları taban alanından türetilmiştir. Görsel temsili bir modeldir.",
+        250,
+        9.3,
+    )
+    line(446)
+    h(480, "Dış inceleme kayıtları")
+    e = exterior_inputs
+    drift = e.get("drift")
+    for j, (a, v) in enumerate(
+        [
+            ("Binanın tamamında göçme", yn(e.get("full"))),
+            ("Bir veya birden fazla katta göçme", yn(e.get("partial"))),
+            (
+                "Kalıcı göreli kat ötelemesi (d/h)",
+                (
+                    num(drift, 4).rstrip("0").rstrip(",")
+                    + "  (%"
+                    + num(drift * 100)
+                    + ")"
+                    if drift is not None
+                    else "Ölçülmedi"
+                ),
+            ),
+            (
+                "Temel rijit dönmesi",
+                (
+                    num(e.get("rotation")) + "°"
+                    if e.get("rotation") is not None
+                    else "Ölçülmedi"
+                ),
+            ),
+            ("Üniform oturma / kat yüksekliği", num(e.get("settlement"), 3)),
+            ("Üniform oturma bina kullanımını engelliyor mu?", yn(e.get("blocked"))),
+            ("İç inceleme tehlikeli mi?", yn(e.get("unsafe"))),
         ]
-        if pdf.get_y() + 18 > 274:
-            pdf.add_page()
-        y_hdr = pdf.get_y()
-        pdf.set_fill_color(24, 52, 82)
-        pdf.set_text_color(255, 255, 255)
-        pdf.set_font("DejaVu", "B", 7.6)
-        x = 15.0
-        for title_c, w_c in cols:
-            pdf.set_xy(x, y_hdr)
-            pdf.cell(w_c, 6.5, title_c, border=1, align="C", fill=True)
-            x += w_c
-        pdf.set_y(y_hdr + 6.5)
+    ):
+        row(40, 511 + 28 * j, 515, a, v)
+    rect(40, 708, 515, 66, P, 6)
+    t(54, 728, "Dış inceleme sonucu", 10, "b")
+    p(
+        54,
+        746,
+        clean(assessment["exterior_result"].get("reason")),
+        482,
+        9.5,
+        13,
+        maxlines=2,
+    )
 
-        for idx, rec in enumerate(photo_records, 1):
-            m_grade = _clean_text(rec.get("model_grade"), "Sıva")
-            f_grade = _clean_text(rec.get("final_grade"), "Sıva")
-            override_txt = "Manuel" if rec.get("manual_override") else "Model"
-            elem_txt = f"Kat {rec.get('floor') or '-'} / {rec.get('element_type') or '-'} ({rec.get('element_code') or '-'})"
-            extra_parts = []
-            if rec.get("priority_finding"):
-                extra_parts.append(str(rec["priority_finding"]))
-            if rec.get("used_mm") is not None:
-                extra_parts.append(f"{float(rec['used_mm']):.2f} mm")
-            extra_txt = ", ".join(extra_parts) or "—"
+    for start in range(0, len(used), 4):
+        top("Taşıyıcı eleman fotoğrafları")
+        t(
+            40,
+            118,
+            f"{len(used)} fotoğraf   /   {len(elements)} ayrı eleman    •    Tekrarlanan görüntüler aynı eleman altında sayılır.",
+            9.5,
+            "r",
+            G,
+        )
+        for j, (i, r) in enumerate(used[start : start + 4]):
+            x = 40 + j % 2 * 265
+            y = 140 + j // 2 * 320
+            rect(x, y, 250, 191, P, 5)
+            img(r.get("image_bytes"), x, y, 250, 191, True)
+            badge(x + 213, y + 10, r["final_grade"])
+            t(
+                x,
+                y + 212,
+                clean(r.get("element_code")) + "   /   " + clean(r.get("element_type")),
+                11,
+                "b",
+                w=168,
+            )
+            t(x + 250, y + 212, f"Fotoğraf {i:02}", 9, "r", G, True)
+            t(
+                x,
+                y + 229,
+                floor_text(r.get("floor"))
+                + ("   •   Manuel düzeltme" if r.get("manual_override") else ""),
+                9,
+                "r",
+                G,
+                w=245,
+            )
+            t(x, y + 251, finding(r), 10, "b", w=245)
+            t(x, y + 268, "Çatlak genişliği   /   " + width_text(r), 9.5, "r", G, w=245)
+            if r.get("control_required"):
+                t(x, y + 284, "Saha doğrulaması gerekli", 9, "b", R)
+            line(y + 298, x, 250)
 
-            vals = [str(idx), _clean_text(rec.get("filename")), elem_txt, m_grade, f_grade, override_txt, extra_txt]
-            pdf.set_font("DejaVu", "", 7.3)
-            max_lines = 1
-            for val_c, (_, w_c) in zip(vals, cols):
-                lines = pdf.multi_cell(w_c - 2, 4.2, val_c, dry_run=True, output="LINES")
-                max_lines = max(max_lines, len(lines))
-            rh = max_lines * 4.2 + 2.0
-            if pdf.get_y() + rh > 274:
-                pdf.add_page()
-            y_r = pdf.get_y()
-            fill = (247, 250, 253) if idx % 2 == 0 else (255, 255, 255)
-            pdf.set_fill_color(*fill)
-            pdf.set_draw_color(215, 226, 236)
-            x = 15.0
-            for val_c, (_, w_c) in zip(vals, cols):
-                pdf.rect(x, y_r, w_c, rh, style="DF")
-                pdf.set_xy(x + 1, y_r + 1.0)
-                pdf.set_text_color(28, 42, 58)
-                pdf.multi_cell(w_c - 2, 4.2, val_c)
-                x += w_c
-            pdf.set_y(y_r + rh)
-        pdf.ln(3)
+    top("Teknik ek ve saha kontrolü")
+    y = 121
 
-        # Individual photo detail cards
-        for idx, rec in enumerate(photo_records, 1):
-            card_h = 60.0
-            if pdf.get_y() + card_h > 274:
-                pdf.add_page()
-            y_c = pdf.get_y()
-            pdf.set_fill_color(250, 252, 255)
-            pdf.set_draw_color(202, 216, 230)
-            pdf.rect(15, y_c, 180, card_h, style="DF")
+    def reserve(height):
+        nonlocal y
+        if y + height > 775:
+            top("Teknik ek   /   Devam")
+            y = 124
 
-            # Left thumbnail box (56 x 52 mm)
-            raw_bytes = rec.get("image_bytes")
-            if raw_bytes:
-                try:
-                    jpeg_b, iw, ih = _prepare_jpeg_bytes(raw_bytes, max_px=720)
-                    max_w, max_h = 54.0, 52.0
-                    scale = min(max_w / max(iw, 1), max_h / max(ih, 1))
-                    dw, dh = iw * scale, ih * scale
-                    px = 18.0 + (max_w - dw) / 2.0
-                    py = y_c + 4.0 + (max_h - dh) / 2.0
-                    pdf.image(io.BytesIO(jpeg_b), x=px, y=py, w=dw, h=dh)
-                except Exception:
-                    pdf.set_xy(18, y_c + 24)
-                    pdf.set_font("DejaVu", "I", 7.5)
-                    pdf.cell(54, 5, "Görsel yüklenemedi", align="C")
+    def heading(s):
+        nonlocal y
+        reserve(56)
+        h(y, s)
+        y += 23
 
-            # Right details column
-            rx = 76.0
-            rw = 116.0
-            pdf.set_xy(rx, y_c + 3.5)
-            pdf.set_font("DejaVu", "B", 9.0)
-            pdf.set_text_color(22, 44, 70)
-            fname = _clean_text(rec.get("filename"))
-            pdf.cell(rw, 5.2, f"Fotoğraf {idx}: {fname[:48]}", new_x="LEFT", new_y="NEXT")
+    def paragraph(s, bold=False):
+        nonlocal y
+        font = "b" if bold else "r"
+        for l in wrapped(clean(s), 513, font, 9.6):
+            reserve(14)
+            t(40, y, l, 9.6, font, N if bold else G)
+            y += 14
+        y += 6
 
-            m_grade = _clean_text(rec.get("model_grade"), "Sıva çatlağı olasılığı")
-            f_grade = _clean_text(rec.get("final_grade"), "Sıva / Kapsam Dışı")
-            rgb = GRADE_RGB.get(f_grade, (70, 92, 114))
-            pdf.set_x(rx)
-            pdf.set_font("DejaVu", "B", 8.2)
-            pdf.set_text_color(*rgb)
-            badge_txt = f"Nihai Sınıf: {f_grade}   |   Model Tahmini: {m_grade}"
-            if rec.get("manual_override"):
-                badge_txt += "   [MANUEL DÜZELTME]"
-            pdf.cell(rw, 5.0, badge_txt, new_x="LEFT", new_y="NEXT")
+    def table_header():
+        nonlocal y
+        rect(40, y - 12, 515, 22, P)
+        for x, l, w in zip(
+            xs,
+            ["Kayıt", "Model", "Son sınıf", "YOLO bulgusu", "Skor", "Genişlik"],
+            widths,
+        ):
+            t(x + 3, y + 2, l, 8.4, "b", w=w - 5)
+        y += 26
 
-            pdf.set_font("DejaVu", "", 7.6)
-            pdf.set_text_color(45, 62, 80)
-            details = [
-                f"Konum / Eleman: Kat {_clean_text(rec.get('floor'))} · {_clean_text(rec.get('element_type'))} ({_clean_text(rec.get('element_code'))}) · Bina Hesabına Dahil: {'Evet' if rec.get('include_in_building') else 'Hayır'}",
-                f"Karar Kaynağı: {_clean_text(rec.get('source'))} | Çatlak: {_clean_text(rec.get('crack_analysis'))}",
+    xs = [40, 112, 168, 238, 376, 437]
+    widths = [72, 56, 70, 138, 61, 118]
+    if photos:
+        paragraph(
+            "Skorlar YOLO tespitlerine aittir. Kapsam dışı kayıtlar ve hesaba katılmayan fotoğraflar aşağıda ayrıca gösterilir."
+        )
+        y += 10
+        heading("Fotoğraf bazında karar kayıtları")
+        table_header()
+        for i, r in photos:
+            if y + 36 > 775:
+                reserve(36)
+                table_header()
+            score = r.get("priority_score")
+            fields = [
+                f"{i:02}  " + clean(r.get("element_code")),
+                (
+                    clean(r.get("model_grade"))
+                    if r.get("model_grade") in GRADES
+                    else "Hariç"
+                ),
+                r["final_grade"] if r.get("final_grade") in GRADES else "Kapsam dışı",
+                clean(r.get("priority_finding"), "—"),
+                "%" + num(100 * score, 1) if score is not None else "—",
+                width_text(r),
             ]
-            if rec.get("priority_finding"):
-                score_pct = f" (%{100 * float(rec.get('priority_score') or 0):.1f})" if rec.get("priority_score") is not None else ""
-                details.append(f"Öncelikli YOLO Bulgusu: {rec['priority_finding']}{score_pct}")
-            if rec.get("used_mm") is not None:
-                details.append(f"Kullanılan Çatlak Genişliği: {float(rec['used_mm']):.3f} mm")
-            if rec.get("reason"):
-                details.append(f"Model Gerekçesi: {str(rec['reason'])[:210]}")
-            if rec.get("user_note"):
-                details.append(f"Mühendis Açıklaması: {str(rec['user_note'])[:210]}")
-
-            pdf.set_x(rx)
-            pdf.multi_cell(rw, 4.1, "\n".join(details))
-            pdf.set_y(y_c + card_h + 3)
-
-    # --- Section 5: Overall Building Damage Assessment & Conclusion ---
-    pdf.section_heading("5", "Genel Bina Hasar Değerlendirmesi ve Sonuç")
-    grade_display = assessment.get("display_grade") or "Sınıf Atanmadı"
-    basis = assessment.get("grade_basis", "")
-    reason = assessment.get("display_reason", "—")
-    accent = GRADE_RGB.get(grade_display, (36, 99, 160))
-
-    if pdf.get_y() + 34 > 274:
-        pdf.add_page()
-    y_res = pdf.get_y()
-    pdf.set_font("DejaVu", "", 8.4)
-    reason_lines = pdf.multi_cell(170, 4.6, reason, dry_run=True, output="LINES")
-    res_h = 16.0 + len(reason_lines) * 4.6 + 4.0
-    pdf.set_fill_color(248, 251, 255)
-    pdf.set_draw_color(*accent)
-    pdf.rect(15, y_res, 180, res_h, style="DF")
-    pdf.set_fill_color(*accent)
-    pdf.rect(15, y_res, 3.2, res_h, style="F")
-
-    pdf.set_xy(21, y_res + 2.5)
-    pdf.set_font("DejaVu", "B", 8.0)
-    pdf.set_text_color(80, 98, 118)
-    pdf.cell(0, 4.5, _tr_upper(basis), new_x="LMARGIN", new_y="NEXT")
-    pdf.set_x(21)
-    pdf.set_font("DejaVu", "B", 14.0)
-    pdf.set_text_color(*accent)
-    pdf.cell(0, 7.5, f"Genel Hasar Değerlendirmesi: {grade_display}", new_x="LMARGIN", new_y="NEXT")
-    pdf.set_x(21)
-    pdf.set_font("DejaVu", "", 8.4)
-    pdf.set_text_color(35, 50, 68)
-    pdf.multi_cell(170, 4.6, reason, align="L")
-    pdf.set_y(y_res + res_h + 4)
-
-    # Optional Element Grade Distribution Chart
-    chart_png = _render_grade_chart_png(assessment.get("grade_counts") or {})
-    if chart_png:
-        chart_w = 156.0
-        chart_h = chart_w * (2.3 / 6.0)
-        if pdf.get_y() + chart_h + 6 > 274:
-            pdf.add_page()
-        y_ch = pdf.get_y()
-        pdf.image(io.BytesIO(chart_png), x=27, y=y_ch, w=chart_w, h=chart_h)
-        pdf.set_y(y_ch + chart_h + 5)
-
-    # Warnings & notes
-    warnings = assessment.get("warnings") or []
-    if warnings:
-        if pdf.get_y() + 20 > 274:
-            pdf.add_page()
-        pdf.set_font("DejaVu", "B", 9.0)
-        pdf.set_text_color(155, 55, 22)
-        pdf.cell(0, 5.5, "Dikkat Edilmesi Gereken Bulgular ve Uyarılar:", new_x="LMARGIN", new_y="NEXT")
-        pdf.set_font("DejaVu", "", 8.2)
-        pdf.set_text_color(45, 58, 74)
-        for w in warnings:
-            pdf.multi_cell(176, 4.5, f"• {w}")
-        pdf.ln(2)
-
+            for j, (x, l, w) in enumerate(zip(xs, fields, widths)):
+                t(
+                    x + 3,
+                    y,
+                    l,
+                    8.7,
+                    "b" if j in (0, 2) else "r",
+                    colors.get(l, N) if l != "B" else N,
+                    w=w - 5,
+                )
+            t(
+                43,
+                y + 13,
+                clean(r.get("source"))
+                + "   /   "
+                + location(r)
+                + ("   /   Manuel düzeltme" if r.get("manual_override") else ""),
+                8,
+                "r",
+                G,
+            )
+            line(y + 19)
+            y += 34
+        y += 8
+    for i, r in excluded:
+        reserve(131)
+        rect(40, y - 8, 515, 118, P, 7)
+        img(r.get("image_bytes"), 49, y, 106, 102, True)
+        t(169, y + 13, f"Fotoğraf {i:02}   /   " + location(r), 11, "b", w=373)
+        t(169, y + 36, "Bina hesabına dahil edilmedi", 10, "b")
+        t(
+            169,
+            y + 57,
+            "Model   "
+            + clean(r.get("model_grade"))
+            + "     /     Son sınıf   "
+            + clean(r.get("final_grade")),
+            9,
+            "r",
+            G,
+            w=368,
+        )
+        if r.get("manual_override"):
+            t(169, y + 82, "Manuel düzeltme", 9, "b", G)
+        y += 139
+    heading("Doğrulama ve inceleme notları")
+    paragraph(assessment.get("grade_basis"), True)
+    paragraph(assessment.get("display_reason"))
+    if interior_inputs.get("critical_floor"):
+        paragraph(
+            "Kritik kat  /  "
+            + floor_text(interior_inputs["critical_floor"])
+            + "    •    Eksiksiz inceleme onayı  /  "
+            + yn(interior_inputs.get("complete"))
+        )
+        if "nonstructural" in interior_inputs:
+            paragraph(
+                "Taşıyıcı olmayan elemanlarda deprem hasarı  /  "
+                + yn(interior_inputs["nonstructural"])
+            )
+        if "permit_date" in interior_inputs:
+            paragraph(
+                "Ruhsat tarihi  /  "
+                + clean(interior_inputs.get("permit_date"))
+                + "    •    4708 kapsamı  /  "
+                + yn(interior_inputs.get("law4708"))
+            )
+    for warning in assessment.get("warnings", []):
+        paragraph("•  " + warning)
+    for i, r in photos:
+        if clean(r.get("user_note"), ""):
+            paragraph(f"Fotoğraf {i:02}   /   " + r["user_note"])
     if final_notes.strip():
-        if pdf.get_y() + 20 > 274:
-            pdf.add_page()
-        pdf.set_font("DejaVu", "B", 9.0)
-        pdf.set_text_color(22, 44, 70)
-        pdf.cell(0, 5.5, "Mühendis Genel Sonuç ve Değerlendirme Notları:", new_x="LMARGIN", new_y="NEXT")
-        pdf.set_font("DejaVu", "", 8.4)
-        pdf.set_text_color(30, 42, 56)
-        pdf.multi_cell(178, 4.8, final_notes.strip())
-        pdf.ln(3)
-
-    # Final signature & timestamp box
-    if pdf.get_y() + 22 > 274:
-        pdf.add_page()
-    pdf.ln(2)
-    y_sig = pdf.get_y()
-    pdf.set_draw_color(198, 212, 226)
-    pdf.rect(15, y_sig, 180, 18)
-    pdf.set_xy(19, y_sig + 3)
-    pdf.set_font("DejaVu", "B", 8.2)
-    pdf.set_text_color(35, 52, 72)
-    pdf.cell(85, 5, f"İncelemeyi Yapan: {_clean_text(inspector_name, '____________________________')}")
-    pdf.cell(0, 5, f"Rapor Tarihi: {date_str}", align="R", new_x="LMARGIN", new_y="NEXT")
-    pdf.set_x(19)
-    pdf.set_font("DejaVu", "I", 7.4)
-    pdf.set_text_color(95, 112, 130)
-    pdf.cell(0, 6, "Kaynak: EK-1 (§2.2.1–2.2.2.1, Şekil 2.8) ve CE491 Model 6.2 Yapay Zekâ Çıkarım Motoru.")
-
-    return bytes(pdf.output())
+        y += 9
+        heading("Mühendis değerlendirmesi")
+        paragraph(final_notes)
+    reserve(75)
+    y = max(y + 8, 687)
+    line(y)
+    t(40, y + 24, clean(inspector_name, "Belirtilmedi"), 10, "b", w=315)
+    t(40, y + 41, "İnceleyen    /    " + date_str, 9, "r", G)
+    line(y + 31, 385, 170)
+    t(385, y + 46, "İmza", 9, "r", G)
+    t(
+        40,
+        y + 68,
+        "Kaynak   /   EK-1 §2.2.1–2.2.2.1    •    CE491 Model 6.2    /    " + code,
+        8.5,
+        "r",
+        G,
+    )
+    c.showPage()
+    c.beginForm("pages")
+    t(555, 813, f"{page:02d}", 9, "b", N, True)
+    c.endForm()
+    c.save()
+    return buf.getvalue()
