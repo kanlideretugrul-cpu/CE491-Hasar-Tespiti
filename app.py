@@ -35,7 +35,7 @@ from dashboard_ui import (
 from engine import Engine, parse_optional_width, pixel_hash
 from map_component import DEFAULT_LAT, DEFAULT_LON, DEFAULT_ZOOM, build_location_map
 from model5_ab import advise, estimate
-from pdf_report import generate_building_pdf
+from pdf_report import generate_building_pdf, vote_support
 from yolo_engine import NAMES as DAMAGE
 from yolo_engine import detect_damage
 
@@ -117,6 +117,7 @@ def analyze(data: bytes, width: float | None, visuals: bool = True) -> dict:
         result["kontrol"] = True
         result["gerekce"] += " Görsel model daha ağır hasar öngörüyor. Ek hasarı sahada kontrol edin."
     result.update(
+        visual_votes=tuple(base["oylar"]),
         model3_tahmin=result["nihai_sinif"],
         yolo_bulgular=", ".join(f"{DAMAGE.get(d['class'], d['class'])} %{100 * d['confidence']:.1f}" for d in rows),
     )
@@ -611,7 +612,20 @@ if st.session_state["photo_order"]:
                     f"**Model Tahmini:** {model_display}  |  **Karar Kaynağı:** {r.get('kaynak', '—')}  |  "
                     f"**Çatlak Analizi:** {r.get('catlak_analizi', '—')}"
                 )
-                st.write(r.get("gerekce", ""))
+                reason, support = st.columns([3, 2])
+                reason.write(r.get("gerekce", ""))
+                votes = r.get("visual_votes", ())
+                if model_grade in GRADES:
+                    support.metric(
+                        f"Görsel oy desteği · {model_grade}",
+                        vote_support(model_grade, votes),
+                        help="Otomatik sınıfa oy veren görsel modellerin oranı. "
+                             "YOLO tespit skoru ve manuel düzeltmeler bu orana katılmaz. "
+                             "Doğru tahmin olasılığını göstermez.",
+                    )
+                    if votes:
+                        support.caption(f"{len(votes)} görsel modelden {votes.count(model_grade)} tanesi {model_grade} önerdi.")
+
 
                 info_bits = []
                 if r.get("oncelikli_bulgu"):
@@ -625,7 +639,7 @@ if st.session_state["photo_order"]:
                     st.markdown(" · ".join(info_bits))
 
                 if r.get("kontrol"):
-                    st.warning("Saha doğrulaması gerekli — bu fotoğraf için sınıfı sahada kontrol ederek onaylayın.")
+                    st.caption("**Saha doğrulaması gerekli.**")
 
                 default_include = chosen_grade in GRADES and chosen_type in TYPES
                 include_in_bldg = st.checkbox(
@@ -644,6 +658,7 @@ if st.session_state["photo_order"]:
                         "filename": item["filename"],
                         "image_bytes": item["image_bytes"],
                         "model_grade": model_display,
+                        "visual_votes": votes,
                         "final_grade": chosen_grade,
                         "manual_override": is_override,
                         "floor": chosen_floor,
