@@ -36,7 +36,7 @@ from engine import Engine, parse_optional_width, pixel_hash
 from map_component import DEFAULT_LAT, DEFAULT_LON, DEFAULT_ZOOM, build_location_map
 from model5_ab import advise, estimate
 from pdf_report import generate_building_pdf
-from model_support import combined_support, percent
+from model_support import region_support, percent
 from yolo_engine import NAMES as DAMAGE
 from yolo_engine import detect_damage
 
@@ -118,7 +118,7 @@ def analyze(data: bytes, width: float | None, visuals: bool = True) -> dict:
         result["kontrol"] = True
         result["gerekce"] += " Görsel model daha ağır hasar öngörüyor. Ek hasarı sahada kontrol edin."
     result.update(
-        support_index=combined_support(result, base["member_support"]),
+        support_index=region_support(data, result, base["member_support"], rows, get_engine().predict),
         model3_tahmin=result["nihai_sinif"],
         yolo_bulgular=", ".join(f"{DAMAGE.get(d['class'], d['class'])} %{100 * d['confidence']:.1f}" for d in rows),
     )
@@ -623,8 +623,15 @@ if st.session_state["photo_order"]:
                         help="Deneysel birleşik skor, otomatik sınıfa aittir. "
                              "Doğruluk veya güvenli kullanım olasılığı göstermez.",
                     )
+                    if "original_value" in index:
+                        support.caption(f"İlk destek {percent(index['original_value'])} · Bölge analizi uygulandı.")
+                    elif index.get("region_note"):
+                        support.caption(index["region_note"] + " İlk destek korundu.")
                     if index:
                         with support.expander("Skor ayrıntıları"):
+                            if "original_value" in index:
+                                st.caption("İlk destek %60 altında kaldığı için görsel ağırlık tam fotoğraf ve "
+                                           "öncelikli YOLO bölgesi arasında eşit paylaşıldı. Hasar sınıfı değişmedi.")
                             for name, (value, weight) in index["parts"].items():
                                 st.caption(f"{name} · {percent(value)} (ağırlık {percent(weight)})")
                             st.caption("Görsel üyelerin sınıf payları veya oyları kullanılır. "

@@ -498,10 +498,14 @@ def generate_building_pdf(
         paragraph(
             "Destek, otomatik sınıf için görsel üyelerin sınıf paylarını veya oylarını, varsa uyumlu YOLO bulgusunu ve A ile B için çatlak sinyallerini birleştiren deneysel bir göstergedir. Manuel düzeltmelerden etkilenmez. Tablodaki skor YOLO bulgusuna aittir. Bu değerler doğruluk olasılığı göstermez."
         )
+        if any("original_value" in (r.get("support_index") or {}) for _, r in photos):
+            paragraph("İlk destek %60 altında kaldığında uygun YOLO bölgesi ayrıca incelenir. "
+                      "Tam fotoğraf ve bölge görsel ağırlığı eşit paylaşır. Otomatik sınıf korunur.")
         y += 10
         heading("Fotoğraf bazında karar kayıtları")
         table_header()
         for i, r in photos:
+            initial = (r.get("support_index") or {}).get("original_value")
             if y + 36 > 775:
                 reserve(36)
                 table_header()
@@ -531,7 +535,9 @@ def generate_building_pdf(
             t(
                 43,
                 y + 13,
-                support_label(r) + "   /   " + clean(r.get("source"))
+                support_label(r)
+                + (f" (ilk {percent(initial)}, bölge dahil)" if initial is not None else "")
+                + "   /   " + clean(r.get("source"))
                 + "   /   "
                 + location(r)
                 + ("   /   Manuel düzeltme" if r.get("manual_override") else ""),
