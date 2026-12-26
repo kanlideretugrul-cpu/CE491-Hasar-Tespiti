@@ -13,6 +13,23 @@ MODEL = ROOT / 'model'
 LABELS = GRADES + [REJECT]
 Image.MAX_IMAGE_PIXELS = 40_000_000
 
+def member_support(payload, features, votes):
+    """Read available class shares. SVC margins are not probabilities."""
+    rows = []
+    for cid, vote in zip(payload["selection"]["members"], votes):
+        candidate = payload["models"][cid]
+        clf = candidate["classifier"]
+        if not hasattr(clf, "predict_proba"):
+            rows.append({vote: 1.0})
+            continue
+        x = matrix(np.concatenate([features[k] for k in candidate["parts"]], axis=1),
+                   candidate["ranking"], candidate["count"])
+        values = clf.predict_proba(x)[0]
+        rows.append({payload["labels"][int(k)]: float(v)
+                     for k, v in zip(clf.classes_, values)})
+    return rows
+
+
 def ab_preferences(payload, features):
     """Compare A and B within each classifier, never across score scales."""
     prefs=[]
@@ -112,8 +129,9 @@ class Engine:
             w=[np.nan if width is None else width]
             adjusted=str(combine([raw],features,w,self.bundle,self.bundle['selected'])[0])
             learned=str(combine([raw],features,w,self.bundle,'fusion_w3_C0.1')[0])
+            shares = member_support(self.payload, features, votes)
         _,floor=hybrid_grade(raw,width)
-        result=dict(oylar=votes,ham_tahmin=raw,uygulama_tahmini=adjusted,ogrenilmis_tahmin=learned,catlak_genisligi_mm=width,genislik_alt_sinifi=floor,uye_oy_orani=float(agreement[0]),durum='degerlendirilemez' if raw==REJECT else 'arastirma_tahmini')
+        result=dict(member_support=shares,oylar=votes,ham_tahmin=raw,uygulama_tahmini=adjusted,ogrenilmis_tahmin=learned,catlak_genisligi_mm=width,genislik_alt_sinifi=floor,uye_oy_orani=float(agreement[0]),durum='degerlendirilemez' if raw==REJECT else 'arastirma_tahmini')
         if compare_ab:result['ab_votes']=ab_votes
         if include_mobile:
             result['_mobile']=features['MobileNetV2'][0]

@@ -65,6 +65,7 @@ class CrackEngine:
         usable=(not resized and scale is not None and st['skeleton_samples']>=10
                 and st['p95_px'] is not None and st['p95_px']>3 and 0<fraction<.25)
         summary=dict(sdnet_max_score=float(max(t['crack_score'] for t in tiles)),
+                     segment_support=float(p[mask].mean()) if mask.any() else 0.0,
                      sdnet_pozitif_yama=int(positive),sdnet_yama_sayisi=len(tiles),
                      sdnet_catlak_adayi=bool(positive),maske_piksel_orani=fraction,
                      segment_catlak_adayi=bool(mask.any()),yeniden_boyutlandirildi=resized,

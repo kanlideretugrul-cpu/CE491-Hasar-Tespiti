@@ -10,6 +10,7 @@ import matplotlib
 from PIL import Image, ImageOps
 from assessment_engine import DISCLAIMER_TEXT, extract_structural_element_rows
 from building_rules import GRADES
+from model_support import percent
 from building_3d import building_dimensions, render_building_3d_png
 from map_component import render_static_map_png
 from reportlab.lib.utils import ImageReader
@@ -44,18 +45,11 @@ def num(value, digits=2):
     return "—" if value is None else f"{value:.{digits}f}".replace(".", ",")
 
 
-def vote_support(grade, votes):
-    """Share of visual votes for the automatic grade, before manual edits."""
-    if grade not in GRADES or not votes:
-        return "—"
-    return "%" + num(100 * votes.count(grade) / len(votes), 1)
-
-
 def support_label(record):
     grade = record.get("model_grade")
     if grade not in GRADES:
-        return "Oy desteği —"
-    return f"{grade} oy desteği {vote_support(grade, record.get('visual_votes'))}"
+        return "Destek —"
+    return f"{grade} desteği {percent((record.get('support_index') or {}).get('value'))}"
 
 
 def yn(value):
@@ -502,7 +496,7 @@ def generate_building_pdf(
     widths = [72, 56, 70, 138, 61, 118]
     if photos:
         paragraph(
-            "Oy desteği, otomatik sınıfı öneren görsel modellerin oranıdır. Manuel düzeltmeler bu oranı etkilemez. Tablodaki skor YOLO bulgusuna aittir. İki değer de sınıfın doğru olma olasılığını göstermez."
+            "Destek, otomatik sınıf için görsel üyelerin sınıf paylarını veya oylarını, varsa uyumlu YOLO bulgusunu ve A ile B için çatlak sinyallerini birleştiren deneysel bir göstergedir. Manuel düzeltmelerden etkilenmez. Tablodaki skor YOLO bulgusuna aittir. Bu değerler doğruluk olasılığı göstermez."
         )
         y += 10
         heading("Fotoğraf bazında karar kayıtları")

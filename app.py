@@ -35,7 +35,8 @@ from dashboard_ui import (
 from engine import Engine, parse_optional_width, pixel_hash
 from map_component import DEFAULT_LAT, DEFAULT_LON, DEFAULT_ZOOM, build_location_map
 from model5_ab import advise, estimate
-from pdf_report import generate_building_pdf, vote_support
+from pdf_report import generate_building_pdf
+from model_support import combined_support, percent
 from yolo_engine import NAMES as DAMAGE
 from yolo_engine import detect_damage
 
@@ -117,7 +118,7 @@ def analyze(data: bytes, width: float | None, visuals: bool = True) -> dict:
         result["kontrol"] = True
         result["gerekce"] += " Görsel model daha ağır hasar öngörüyor. Ek hasarı sahada kontrol edin."
     result.update(
-        visual_votes=tuple(base["oylar"]),
+        support_index=combined_support(result, base["member_support"]),
         model3_tahmin=result["nihai_sinif"],
         yolo_bulgular=", ".join(f"{DAMAGE.get(d['class'], d['class'])} %{100 * d['confidence']:.1f}" for d in rows),
     )
@@ -614,18 +615,21 @@ if st.session_state["photo_order"]:
                 )
                 reason, support = st.columns([3, 2])
                 reason.write(r.get("gerekce", ""))
-                votes = r.get("visual_votes", ())
+                index = r.get("support_index") or {}
                 if model_grade in GRADES:
                     support.metric(
-                        f"Görsel oy desteği · {model_grade}",
-                        vote_support(model_grade, votes),
-                        help="Otomatik sınıfa oy veren görsel modellerin oranı. "
-                             "YOLO tespit skoru ve manuel düzeltmeler bu orana katılmaz. "
-                             "Doğru tahmin olasılığını göstermez.",
+                        f"Model desteği · {model_grade}",
+                        percent(index.get("value")),
+                        help="Deneysel birleşik skor, otomatik sınıfa aittir. "
+                             "Doğruluk veya güvenli kullanım olasılığı göstermez.",
                     )
-                    if votes:
-                        support.caption(f"{len(votes)} görsel modelden {votes.count(model_grade)} tanesi {model_grade} önerdi.")
-
+                    if index:
+                        with support.expander("Skor ayrıntıları"):
+                            for name, (value, weight) in index["parts"].items():
+                                st.caption(f"{name} · {percent(value)} (ağırlık {percent(weight)})")
+                            st.caption("Görsel üyelerin sınıf payları veya oyları kullanılır. "
+                                       "YOLO bulguyu, SDNET ve DeepCrack çatlak varlığını destekler. "
+                                       "Eksik bileşenlerin ağırlığı diğerlerine orantılı dağıtılır.")
 
                 info_bits = []
                 if r.get("oncelikli_bulgu"):
@@ -658,7 +662,7 @@ if st.session_state["photo_order"]:
                         "filename": item["filename"],
                         "image_bytes": item["image_bytes"],
                         "model_grade": model_display,
-                        "visual_votes": votes,
+                        "support_index": index,
                         "final_grade": chosen_grade,
                         "manual_override": is_override,
                         "floor": chosen_floor,
