@@ -44,6 +44,20 @@ def num(value, digits=2):
     return "—" if value is None else f"{value:.{digits}f}".replace(".", ",")
 
 
+def vote_support(grade, votes):
+    """Share of visual votes for the automatic grade, before manual edits."""
+    if grade not in GRADES or not votes:
+        return "—"
+    return "%" + num(100 * votes.count(grade) / len(votes), 1)
+
+
+def support_label(record):
+    grade = record.get("model_grade")
+    if grade not in GRADES:
+        return "Oy desteği —"
+    return f"{grade} oy desteği {vote_support(grade, record.get('visual_votes'))}"
+
+
 def yn(value):
     return "Bilinmiyor" if value is None else ("Evet" if value else "Hayır")
 
@@ -303,7 +317,8 @@ def generate_building_pdf(
         img(r.get("image_bytes"), x, 517, 250, 186, True)
         badge(x + 212, 528, r["final_grade"])
         t(x, 723, location(r), 10.5, "b", w=250)
-        t(x, 740, finding(r), 9.6, "r", G, w=250)
+        t(x, 740, finding(r), 9.6, "r", G, w=142)
+        t(x + 250, 740, support_label(r), 9, "b", N, True, 104)
         t(
             x,
             763,
@@ -445,6 +460,7 @@ def generate_building_pdf(
             t(x, y + 268, "Çatlak genişliği   /   " + width_text(r), 9.5, "r", G, w=245)
             if r.get("control_required"):
                 t(x, y + 284, "Saha doğrulaması gerekli", 9, "b", R)
+            t(x + 250, y + 284, support_label(r), 9.5, "b", N, True, 120)
             line(y + 298, x, 250)
 
     top("Teknik ek ve saha kontrolü")
@@ -486,7 +502,7 @@ def generate_building_pdf(
     widths = [72, 56, 70, 138, 61, 118]
     if photos:
         paragraph(
-            "Skorlar YOLO tespitlerine aittir. Kapsam dışı kayıtlar ve hesaba katılmayan fotoğraflar aşağıda ayrıca gösterilir."
+            "Oy desteği, otomatik sınıfı öneren görsel modellerin oranıdır. Manuel düzeltmeler bu oranı etkilemez. Tablodaki skor YOLO bulgusuna aittir. İki değer de sınıfın doğru olma olasılığını göstermez."
         )
         y += 10
         heading("Fotoğraf bazında karar kayıtları")
@@ -521,7 +537,7 @@ def generate_building_pdf(
             t(
                 43,
                 y + 13,
-                clean(r.get("source"))
+                support_label(r) + "   /   " + clean(r.get("source"))
                 + "   /   "
                 + location(r)
                 + ("   /   Manuel düzeltme" if r.get("manual_override") else ""),
