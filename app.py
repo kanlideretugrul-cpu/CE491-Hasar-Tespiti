@@ -631,34 +631,6 @@ if st.session_state["photo_order"]:
                                        "YOLO bulguyu, SDNET ve DeepCrack çatlak varlığını destekler. "
                                        "Eksik bileşenlerin ağırlığı diğerlerine orantılı dağıtılır.")
 
-                    if "Görsel modeller" in index.get("parts", {}):
-                        with support.expander("TTA karşılaştırması"):
-                            st.caption("Dört ek görüntüyle yalnızca görsel modelleri sınar. "
-                                       "Sınıf, ölçüm, rapor ve bina hesabı değişmez.")
-                            if st.button("TTA’yı dene", key=f"tta_{pkey}"):
-                                item.pop("tta_check", None)
-                                try:
-                                    from tta_check import compare_views
-                                    with st.spinner("Görsel modeller karşılaştırılıyor…"):
-                                        item["tta_check"] = compare_views(
-                                            item["image_bytes"], r, get_engine().predict
-                                        )
-                                except Exception:
-                                    st.warning("Karşılaştırma tamamlanamadı. İlk analiz korundu.")
-                            trial = item.get("tta_check")
-                            if trial:
-                                st.markdown(f"**TTA desteği · {model_grade}**  {percent(trial['value'])}")
-                                st.caption(f"İlk görsel tahminle uyum {trial['matches']}/4. "
-                                           "Bu oran doğruluğu ölçmez.")
-                                st.dataframe(pd.DataFrame([
-                                    {"Görüntü": name, "Tahmin": label,
-                                     f"{model_grade} görsel desteği": percent(value)}
-                                    for name, label, value in trial["views"]
-                                ]), hide_index=True, use_container_width=True)
-                                st.caption("Tabloda görsel tahminler yer alır. TTA desteğinde "
-                                           "beş görüntünün ortalama görsel desteği kullanılır. "
-                                           "Diğer bileşenler ve ağırlıklar sabittir.")
-
                 info_bits = []
                 if r.get("oncelikli_bulgu"):
                     info_bits.append(f"Öncelikli YOLO: **{r['oncelikli_bulgu']}** (%{100 * float(r.get('oncelikli_skor') or 0):.1f})")
