@@ -23,12 +23,14 @@ from reportlab.graphics.barcode.qr import QrCodeWidget
 from reportlab.graphics.shapes import Drawing
 from reportlab.graphics import renderPDF
 
-N = "#142D46"
+N = "#102A43"
 G = "#506276"
 L = "#D4DFE7"
-P = "#F0F4F7"
+P = "#F3F6FA"
 W = "#FFFFFF"
-R = "#A82035"
+T = "#08756F"
+TEAM = "Tuğrul Kanlıdere   ·   Mert Akıncı   ·   Ömer Hamza Araz"
+R = "#AD2038"
 colors = dict(zip("OABCD", ["#137457", "#2365B2", "#FFCF53", "#CC531A", R]))
 
 # Use the fonts shipped with matplotlib on Streamlit Cloud.
@@ -164,9 +166,14 @@ def generate_building_pdf(
         reverse=True,
     )[:2]
 
-    def rect(x, y, w, h, col=P, rad=0):
+    def rect(x, y, w, h, col=P):
         c.setFillColor(HexColor(col))
-        c.roundRect(x, 842 - y - h, w, h, rad, fill=1, stroke=0)
+        c.rect(x, 842 - y - h, w, h, fill=1, stroke=0)
+
+    def frame(x, y, w, h, color=L):
+        c.setStrokeColor(HexColor(color))
+        c.setLineWidth(0.7)
+        c.rect(x, 842 - y - h, w, h, fill=0, stroke=1)
 
     def line(y, x=40, w=515):
         rect(x, y, w, 0.65, L)
@@ -202,7 +209,7 @@ def generate_building_pdf(
             t(x + 8, y + h / 2, "Görsel yok", 9, "r", G, w=w - 16)
 
     def badge(x, y, g):
-        rect(x, y, 27, 23, colors[g], 5)
+        rect(x, y, 27, 23, colors[g])
         t(x + 8.5, y + 16, g, 13, "b", N if g == "B" else W)
 
     def top(title):
@@ -210,31 +217,34 @@ def generate_building_pdf(
         if page:
             c.showPage()
         page += 1
-        rect(0, 0, 595, 5, N)
-        t(40, 36, "GTÜ", 16, "b")
-        rect(85, 21, 1, 19, L)
-        t(94, 28, "GEBZE TEKNİK ÜNİVERSİTESİ", 8, "b")
-        t(94, 40, "İnşaat Mühendisliği Bölümü   /   CE491", 8, "r", G)
-        t(555, 29, "BİNA HASAR İNCELEME RAPORU", 9, "b", N, True)
-        t(555, 41, fit(code, 100, "r", 8.5) + "    /    " + date_str, 8.5, "r", G, True)
-        line(54)
+        rect(40, 21, 34, 31, N)
+        rect(40, 21, 34, 3, T)
+        t(44, 42, "GTÜ", 11, "b", W)
+        t(83, 33, "GEBZE TEKNİK ÜNİVERSİTESİ", 9, "b")
+        t(83, 47, "İnşaat Mühendisliği Bölümü / CE491 Bitirme Projesi", 8, "r", G)
+        t(555, 33, "BİNA HASAR İNCELEME RAPORU", 9, "b", T, True)
+        t(555, 47, fit(code, 100, "r", 8.5) + "    /    " + date_str, 8.5, "r", G, True)
+        rect(40, 61, 515, 2, N)
         line(792)
-        t(40, 813, "CE491    /    MODEL 6.2", 8, "b")
-        t(164, 813, "Akademik ön değerlendirme", 8.5, "r", G)
+        t(40, 813, "CE491   /   " + TEAM, 8.4, "b", N, w=300)
+        t(494, 813, "Akademik ön değerlendirme", 7.7, "r", G, True, 148)
         t(526, 813, f"{page:02d}  /", 9, "b", N, True)
         c.doForm("pages")
         c.bookmarkPage(str(page))
         c.addOutlineEntry(title, str(page))
-        t(40, 94, title, 24, "b")
+        t(40, 94, title, 22 if page == 1 else 17, "b")
+        if page > 1:
+            line(102)
 
     def h(y, s):
-        t(40, y, s, 14, "b")
+        t(40, y, s.replace("i", "İ").upper(), 10, "b")
+        line(y + 5)
 
     def row(x, y, w, l, r):
-        lw = min(w * 0.58, fm.stringWidth(l, "r", 9.2) + 2)
-        t(x, y, l, 9.2, "r", G, w=lw)
-        t(x + w, y, clean(r), 9.5, "b", N, True, w=w - lw - 7)
-        line(y + 8, x, w)
+        rect(x, y - 14, 109, 21, P)
+        t(x + 6, y, l, 8.6, "b", G, w=98)
+        t(x + 115, y, clean(r), 9, "b", N, w=w - 120)
+        line(y + 7, x, w)
 
     def location(r):
         return (
@@ -250,24 +260,22 @@ def generate_building_pdf(
 
     top(name)
     t(40, 115, address + "    /    " + code, 10.5, "r", G)
-    rect(40, 133, 515, 101, "#FBF1F2" if accent == R else P, 8)
-    rect(40, 141, 4, 85, accent)
-    t(56, 155, "BİNA ÖN DEĞERLENDİRMESİ", 9, "b", accent)
-    t(
-        538,
-        155,
-        "EK-1 KURAL SONUCU" if ek.get("grade") else "EK-1 TAMAMLANMADI",
-        9,
-        "b",
-        accent,
-        True,
-    )
-    t(55, 187, grade or "Değerlendirme bekleniyor", 24, "b", accent)
+    rect(40, 127, 515, 91)
+    frame(40, 127, 515, 91)
+    rect(40, 127, 4, 91, accent)
+    t(54, 144, "BİNA ÖN DEĞERLENDİRMESİ", 8.5, "b", G)
+    frame(405, 139, 138, 21, accent)
+    t(536, 153, "EK-1 KURAL SONUCU" if ek.get("grade") else "EK-1 TAMAMLANMADI",
+      8.6, "b", accent, True, 124)
+    t(54, 170, grade or "Değerlendirme bekleniyor", 21, "b", accent, w=340)
     reason = clean(ek.get("reason"))
     if not ek.get("grade") and grade and assessment.get("preliminary_reasons"):
         reason += " " + assessment["preliminary_reasons"][0]
-    p(56, 207, reason, 482, 9.1, 13, N, maxlines=2)
-    p(40, 252, DISCLAIMER_TEXT, 515, 8.9, 12, G, "b")
+    p(54, 185, reason, 488, 9, 12, N, maxlines=3)
+    rect(40, 225, 515, 40)
+    rect(40, 225, 3, 40, T)
+    p(50, 237, DISCLAIMER_TEXT, 495, 8.4, 11, G)
+    h(284, "Yapı bilgileri")
     floors = b["floors"]
     area = b["area"]
     for x, pairs in [
@@ -292,41 +300,40 @@ def generate_building_pdf(
         ),
     ]:
         for j, (a, v) in enumerate(pairs):
-            row(x, 302 + j * 25, 245, a, v)
-    h(397, f"Hesaba katılan {len(elements)} taşıyıcı eleman")
-    t(555, 397, f"{len(photos)} fotoğraf   /   {len(excluded)} hariç", 9, "r", G, True)
-    x = 40
+            row(x, 307 + j * 21, 245, a, v)
+    h(378, "Hasar dağılımı")
+    t(555, 378, f"{len(photos)} fotoğraf   /   {len(excluded)} hariç", 9, "r", G, True)
+    rect(40, 390, 515, 76)
+    frame(40, 390, 515, 76)
+    t(51, 406, f"Hesaba katılan {len(elements)} taşıyıcı eleman", 9.5, "b")
+    x = 51
     for j, g in enumerate(GRADES):
-        badge(40 + 105 * j, 417, g)
-        t(76 + 105 * j, 435, str(counts[g]), 16, "b")
+        bx = 65 + 99 * j
+        badge(bx, 435, g)
+        t(bx + 34, 452, str(counts[g]), 14, "b")
         if counts[g]:
-            w = 515 * counts[g] / len(elements)
-            rect(x, 454, max(0.2, w - 1), 8, colors[g])
+            w = 493 * counts[g] / len(elements)
+            rect(x, 414, w, 11, colors[g])
             x += w
-    h(501, "Öne çıkan bulgular")
+    h(490, "Öne çıkan kritik bulgular")
     if not highlights:
         p(40, 534, "Bina hesabına dahil edilen eleman fotoğrafı bulunmuyor.")
     for x, (i, r) in zip([40, 305], highlights):
-        rect(x, 517, 250, 186, P, 6)
-        img(r.get("image_bytes"), x, 517, 250, 186, True)
-        badge(x + 212, 528, r["final_grade"])
-        t(x, 723, location(r), 10.5, "b", w=250)
-        t(x, 740, finding(r), 9.6, "r", G, w=142)
-        t(x + 250, 740, support_label(r), 9, "b", N, True, 104)
-        t(
-            x,
-            763,
-            f"Fotoğraf {i}"
-            + ("  /  Saha doğrulaması gerekli" if r.get("control_required") else ""),
-            9,
-            "b",
-            R if r.get("control_required") else G,
-            w=250,
-        )
+        rect(x, 505, 250, 200)
+        img(r.get("image_bytes"), x, 505, 250, 200, True)
+        frame(x, 505, 250, 268)
+        badge(x + 215, 513, r["final_grade"])
+        t(x + 8, 722, location(r), 10, "b", w=234)
+        t(x + 8, 739, finding(r), 9.3, "r", G, w=141)
+        t(x + 242, 739, support_label(r), 9, "b", T, True, 91)
+        t(x + 8, 760, f"Fotoğraf {i:02}"
+          + ("  /  Saha doğrulaması gerekli" if r.get("control_required") else ""),
+          8.8, "b", R if r.get("control_required") else G, w=234)
     top("Konum ve dış inceleme")
     t(40, 119, name + "   /   " + address, 10, "r", G)
-    h(159, "Bina konumu")
-    t(305, 159, "Temsili bina modeli", 14, "b")
+    for x, label in [(40, "BİNA KONUMU"), (305, "TEMSİLİ BİNA MODELİ")]:
+        frame(x, 135, 250, 308)
+        t(x + 8, 154, label, 9.5, "b")
     lat, lon = b.get("lat"), b.get("lon")
     has_coords = lat is not None and lon is not None
     if map_png is None and has_coords:
@@ -336,42 +343,44 @@ def generate_building_pdf(
             floors, area, building_name=name, damage_grade=grade
         )
     for x, data in [(40, map_png), (305, model_3d_png)]:
-        rect(x, 175, 250, 180, P, 5)
+        rect(x + 6, 163, 238, 190)
         if data:
-            img(data, x, 175, 250, 180)
+            img(data, x + 6, 163, 238, 190)
         else:
             t(x + 12, 254, "Görsel yok")
     if has_coords:
         url = f"https://www.google.com/maps/search/?api=1&query={lat:.6f},{lon:.6f}"
         d = Drawing(67, 67)
         d.add(QrCodeWidget(url, barWidth=67, barHeight=67, barBorder=4))
-        renderPDF.draw(d, c, 35, 412)
+        renderPDF.draw(d, c, 43, 412)
         c.linkURL(url, (40, 412, 289, 481))
-        t(108, 382, "Haritada aç", 10, "b")
-        t(108, 400, num(lat, 6) + "°  ·  " + num(lon, 6) + "°", 9.4, "r", G)
-        t(108, 416, "QR kodunu tarayın veya tıklayın.", 8.5, "r", G)
+        t(114, 382, "Haritada aç", 10, "b")
+        t(114, 400, num(lat, 6) + "°  ·  " + num(lon, 6) + "°", 9.4, "r", G)
+        t(114, 416, "QR kodunu tarayın veya tıklayın.", 8.5, "r", G)
     else:
-        t(40, 388, "Koordinat belirtilmedi.")
+        t(48, 388, "Koordinat belirtilmedi.")
     dims = building_dimensions(floors, area)
     t(
-        305,
+        313,
         382,
         "Yaklaşık yükseklik   /   " + num(dims["total_height_m"], 1) + " m",
         10,
         "b",
     )
     p(
-        305,
+        313,
         400,
         num(dims["width_m"], 1)
         + " × "
         + num(dims["depth_m"], 1)
         + " m boyutları taban alanından türetilmiştir. Görsel temsili bir modeldir.",
-        250,
+        234,
         9.3,
     )
-    line(446)
-    h(480, "Dış inceleme kayıtları")
+    h(467, "Dış inceleme kayıtları")
+    rect(40, 480, 515, 24, N)
+    t(50, 496, "İNCELEME KRİTERİ", 9, "b", W)
+    t(408, 496, "ÖLÇÜM / KAYIT", 9, "b", W)
     e = exterior_inputs
     drift = e.get("drift")
     for j, (a, v) in enumerate(
@@ -402,9 +411,16 @@ def generate_building_pdf(
             ("İç inceleme tehlikeli mi?", yn(e.get("unsafe"))),
         ]
     ):
-        row(40, 511 + 28 * j, 515, a, v)
-    rect(40, 708, 515, 66, P, 6)
-    t(54, 728, "Dış inceleme sonucu", 10, "b")
+        y = 504 + 27 * j
+        if j % 2:
+            rect(40, y, 515, 27)
+        t(50, y + 18, a, 9.5, w=350)
+        t(408, y + 18, v, 9.5, "b", w=140)
+        line(y + 27)
+    rect(40, 708, 515, 66)
+    frame(40, 708, 515, 66)
+    rect(40, 708, 3, 66, T)
+    t(54, 728, "DIŞ İNCELEME SONUCU", 9, "b", T)
     p(
         54,
         746,
@@ -428,34 +444,33 @@ def generate_building_pdf(
         for j, (i, r) in enumerate(used[start : start + 4]):
             x = 40 + j % 2 * 265
             y = 140 + j // 2 * 320
-            rect(x, y, 250, 191, P, 5)
-            img(r.get("image_bytes"), x, y, 250, 191, True)
-            badge(x + 213, y + 10, r["final_grade"])
-            t(
-                x,
-                y + 212,
-                clean(r.get("element_code")) + "   /   " + clean(r.get("element_type")),
-                11,
-                "b",
-                w=168,
-            )
-            t(x + 250, y + 212, f"Fotoğraf {i:02}", 9, "r", G, True)
-            t(
-                x,
-                y + 229,
-                floor_text(r.get("floor"))
-                + ("   •   Manuel düzeltme" if r.get("manual_override") else ""),
-                9,
-                "r",
-                G,
-                w=245,
-            )
-            t(x, y + 251, finding(r), 10, "b", w=245)
-            t(x, y + 268, "Çatlak genişliği   /   " + width_text(r), 9.5, "r", G, w=245)
+            rect(x, y, 250, 195)
+            img(r.get("image_bytes"), x, y, 250, 195, True)
+            frame(x, y, 250, 310)
+            rect(x + 7, y + 8, 78, 18, N)
+            t(x + 13, y + 20, f"FOTOĞRAF {i:02}", 8, "b", W, w=68)
+            badge(x + 216, y + 8, r["final_grade"])
+            t(x + 8, y + 212, clean(r.get("element_code")) + " / "
+              + clean(r.get("element_type")), 10.5, "b", w=148)
+            t(x + 242, y + 212, floor_text(r.get("floor")), 9, "b", T, True, 82)
+            line(y + 219, x + 8, 234)
+            for k, (label, value) in enumerate([
+                ("Hasar tanımı", finding(r)),
+                ("Model desteği", support_label(r).replace(" desteği ", " · ")),
+                ("Çatlak genişliği", width_text(r)),
+            ]):
+                baseline = y + 234 + k * 16
+                t(x + 8, baseline, label, 9, "r", G, w=82)
+                t(x + 94, baseline, value, 9, "b", w=148)
+            flags = []
             if r.get("control_required"):
-                t(x, y + 284, "Saha doğrulaması gerekli", 9, "b", R)
-            t(x + 250, y + 284, support_label(r), 9.5, "b", N, True, 120)
-            line(y + 298, x, 250)
+                flags.append("Saha doğrulaması gerekli")
+            if r.get("manual_override"):
+                flags.append("Manuel düzeltme")
+            if flags:
+                rect(x + 8, y + 279, 234, 22)
+                rect(x + 8, y + 279, 3, 22, R)
+                t(x + 15, y + 294, "  ·  ".join(flags), 8.7, "b", R, w=225)
 
     top("Teknik ek ve saha kontrolü")
     y = 121
@@ -483,13 +498,13 @@ def generate_building_pdf(
 
     def table_header():
         nonlocal y
-        rect(40, y - 12, 515, 22, P)
+        rect(40, y - 12, 515, 22, N)
         for x, l, w in zip(
             xs,
-            ["Kayıt", "Model", "Son sınıf", "YOLO bulgusu", "Skor", "Genişlik"],
+            ["Kayıt", "Model", "Son sınıf", "YOLO bulgusu", "YOLO skoru", "Genişlik"],
             widths,
         ):
-            t(x + 3, y + 2, l, 8.4, "b", w=w - 5)
+            t(x + 3, y + 2, l, 8.4, "b", W, w=w - 5)
         y += 26
 
     xs = [40, 112, 168, 238, 376, 437]
@@ -502,6 +517,7 @@ def generate_building_pdf(
             paragraph("İlk destek %60 altında kaldığında uygun YOLO bölgesi ayrıca incelenir. "
                       "Tam fotoğraf ve bölge görsel ağırlığı eşit paylaşır. Otomatik sınıf korunur.")
         y += 10
+        reserve(86)
         heading("Fotoğraf bazında karar kayıtları")
         table_header()
         for i, r in photos:
@@ -522,14 +538,18 @@ def generate_building_pdf(
                 "%" + num(100 * score, 1) if score is not None else "—",
                 width_text(r),
             ]
+            if i % 2 == 0:
+                rect(40, y - 13, 515, 32)
+            if fields[2] in GRADES:
+                rect(xs[2] + 3, y - 10, 16, 13, colors[fields[2]])
             for j, (x, l, w) in enumerate(zip(xs, fields, widths)):
                 t(
-                    x + 3,
+                    x + (7 if j == 2 and l in GRADES else 3),
                     y,
                     l,
                     8.7,
                     "b" if j in (0, 2) else "r",
-                    colors.get(l, N) if l != "B" else N,
+                    W if j == 2 and l in GRADES and l != "B" else N,
                     w=w - 5,
                 )
             t(
@@ -550,7 +570,7 @@ def generate_building_pdf(
         y += 8
     for i, r in excluded:
         reserve(131)
-        rect(40, y - 8, 515, 118, P, 7)
+        rect(40, y - 8, 515, 118)
         img(r.get("image_bytes"), 49, y, 106, 102, True)
         t(169, y + 13, f"Fotoğraf {i:02}   /   " + location(r), 11, "b", w=373)
         t(169, y + 36, "Bina hesabına dahil edilmedi", 10, "b")
