@@ -15,7 +15,7 @@ from PIL import Image, ImageOps
 from streamlit_folium import st_folium
 
 from aruco_scale import analyze_card
-from assessment_engine import CATEGORY_LABELS, DISCLAIMER_TEXT, evaluate_building_assessment
+from assessment_engine import SCOPE_MESSAGES, CATEGORY_LABELS, DISCLAIMER_TEXT, evaluate_building_assessment
 from auto_rules import assess
 from building_3d import building_3d_html, building_dimensions
 from building_rules import GRADES, TYPES
@@ -260,7 +260,19 @@ with col_info:
         r4a, r4b = st.columns(2)
         b_system = r4a.selectbox("Taşıyıcı Sistem", ["Betonarme", "Diğer"], key=f"b_system_{nonce}")
         with r4b:
-            b_special = yesno_radio("Özel sistem / izolatör / endüstriyel?", key=f"b_special_{nonce}", default_index=1)
+            b_special = yesno_radio(
+                "İzolatör, sönümleyici, tünel kalıp, kamu veya endüstriyel bina mı?",
+                key=f"b_special_ek1_{nonce}_{b_usage}",
+            )
+        st.caption("Kamu binasında kamu mülkiyeti ve işletmesi aranır. Endüstriyel bina tanımı "
+                   "600 m² üzerindeki üretim, depolama ve lojistik binalarını kapsar.")
+        b_permit = b_law = None
+        if b_system == "Betonarme" and b_special is not True and b_floors <= 15:
+            with st.expander("İnşaat ruhsatı ve yapı denetimi", expanded=b_area > 600 or b_floors > 10):
+                st.caption("Yapım yılı ruhsat yerine geçmez. EK-1 için esas tarih 23.06.2021.")
+                b_permit = st.date_input("İnşaat ruhsat tarihi", value=None,
+                    min_value=date(1900, 1, 1), max_value=date.today(), key=f"permit_{nonce}")
+                b_law = yesno_radio("4708 sayılı Kanun kapsamında mı?", f"law_{nonce}")
 
         b_address = st.text_input(
             "Adres / Konum Açıklaması",
@@ -269,30 +281,18 @@ with col_info:
         )
 
         dims = building_dimensions(b_floors, b_area)
-        from building_rules import category as calc_category
 
-        live_cat = calc_category(b_area, b_floors, b_system, b_special)
+        scope_slot = st.empty()
         st.caption(
-            f"**EK-1 Kapsam:** {CATEGORY_LABELS.get(live_cat, live_cat)}  ·  "
-            f"**Temsili Boyutlar:** {dims['width_m']:.1f} × {dims['depth_m']:.1f} m · H ≈ {dims['total_height_m']:.1f} m  ·  "
-            "Kategori 1: taban alanı < 600 m², en fazla 10 serbest kat."
+            f"Temsili boyutlar {dims['width_m']:.1f} × {dims['depth_m']:.1f} m · H ≈ {dims['total_height_m']:.1f} m. "
+            "En alt serbest katın alanını girin. 600 m² ve 10 serbest kat dahildir. "
+            "Eşik aşılırsa ruhsat ve 4708 kapsamı da değerlendirilir."
         )
 
 with col_3d:
     with st.container(border=True):
         st.markdown("**Dinamik 3B Temsili Bina Modeli**")
-        html_3d = building_3d_html(
-            floors=b_floors,
-            base_area=b_area,
-            building_name=b_name,
-            building_code=b_code,
-            damage_grade=st.session_state.get("last_display_grade"),
-            height_px=438,
-        )
-        if hasattr(st, "iframe"):
-            st.iframe(html_3d, height=448)
-        else:
-            components.html(html_3d, height=448)
+        model_slot = st.container()
 
 # Interactive Location Map (OpenStreetMap / Folium)
 with st.container(border=True):
@@ -367,6 +367,8 @@ building_info = {
     "usage": b_usage,
     "system": b_system,
     "special": b_special,
+    "permit_date": b_permit,
+    "law4708": b_law,
     "address": b_address.strip(),
     "lat": float(st.session_state["map_lat"]),
     "lon": float(st.session_state["map_lon"]),
@@ -693,7 +695,8 @@ else:
 step_label("2.3", "Genel bina hasar değerlendirmesi")
 
 # Never infer an inspection or a complete inventory from uploaded photos.
-interior_inputs = {"performed": "Belirtilmedi", "complete": False}
+interior_inputs = {"performed": "Belirtilmedi", "complete": False,
+                   "permit_date": b_permit, "law4708": b_law}
 assessment = evaluate_building_assessment(building_info, exterior_inputs, interior_inputs, photo_records)
 elements = assessment["aggregated_elements"]
 if assessment["internal_used"] and elements:
@@ -711,12 +714,10 @@ if assessment["internal_used"] and elements:
                 if all(e["confirmed_grade"] == "O" for e in elements):
                     interior_inputs["nonstructural"] = yesno_radio("Taşıyıcı olmayan elemanlarda deprem hasarı var mı?", f"nonstruct_{nonce}")
                 if "D" in vertical or vertical.count("C") >= 2:
-                    interior_inputs["permit_date"] = st.date_input(
-                        "İnşaat ruhsat tarihi", value=None, min_value=date(1900, 1, 1),
-                        max_value=date.today(), key=f"permit_{nonce}")
-                    interior_inputs["law4708"] = yesno_radio("4708 kapsamında mı?", f"law_{nonce}")
-                scope = (nonce, b_code, b_name, b_floors, b_area, floor,
-                         [(e["floor"], e["element_code"], e["element_type"], e["confirmed_grade"], e["filename"]) for e in elements])
+                    from building_rules import permit_route
+                    if permit_route(b_permit, b_law) is None:
+                        st.warning("Bina bilgileri bölümünden ruhsat tarihi ve 4708 kapsamını tamamlayın.")
+                scope = (nonce, building_info, exterior_inputs, interior_inputs, elements)
                 interior_inputs["complete"] = st.checkbox(
                     "Kritik kat dahil tüm taşıyıcıları ve merdivenleri inceledim. Kayıtlar eksiksiz.",
                     key="verified_" + sha256(repr(scope).encode()).hexdigest())
@@ -724,11 +725,30 @@ if assessment["internal_used"] and elements:
                     interior_inputs["performed"] = "Tam"
                 assessment = evaluate_building_assessment(building_info, exterior_inputs, interior_inputs, photo_records)
 
-st.session_state["last_display_grade"] = assessment.get("display_grade")
-
+cat = assessment["category"]
+notice = f"**EK-1 · {assessment['category_label']}** — {SCOPE_MESSAGES[cat]}"
+if cat == "KATEGORI_1":
+    scope_slot.success(notice)
+else:
+    if assessment["ek1_result"].get("redirect"):
+        notice += " Kritik kat bulguları ve ruhsat bilgileri nedeniyle yöntem değişti."
+    scope_slot.warning(notice + " Fotoğraflar eleman bazında analiz edilebilir.")
+with model_slot:
+    html_3d = building_3d_html(
+        floors=b_floors,
+        base_area=b_area,
+        building_name=b_name,
+        building_code=b_code,
+        damage_grade=assessment.get("display_grade"),
+        height_px=438,
+    )
+    if hasattr(st, "iframe"):
+        st.iframe(html_3d, height=448)
+    else:
+        components.html(html_3d, height=448)
 result_card(
     assessment["grade_basis"],
-    assessment.get("display_grade") or "Değerlendirme için ek veri gerekli",
+    assessment.get("display_grade") or assessment["pending_label"],
     assessment.get("display_grade"),
     assessment.get("display_reason", ""),
 )
@@ -824,6 +844,16 @@ with st.container(border=True):
             "text/csv",
             use_container_width=True,
         )
+
+    # Hide stale downloads after any change to the report inputs.
+    fingerprint = sha256(repr((building_info, exterior_inputs, interior_inputs, assessment,
+                               inspector_name, final_notes)).encode())
+    for record in photo_records:
+        fingerprint.update(record["image_bytes"])
+        fingerprint.update(repr({k: v for k, v in record.items() if k != "image_bytes"}).encode())
+    if st.session_state.get("pdf_inputs") != fingerprint.digest():
+        st.session_state.pop("generated_pdf", None)
+        st.session_state["pdf_inputs"] = fingerprint.digest()
 
     if build_pdf_clicked:
         with st.spinner("PDF raporu oluşturuluyor (harita, 3B bina modeli ve fotoğraflar işleniyor)…"):

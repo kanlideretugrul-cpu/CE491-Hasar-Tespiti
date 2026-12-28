@@ -267,7 +267,7 @@ def generate_building_pdf(
     frame(405, 139, 138, 21, accent)
     t(536, 153, "EK-1 KURAL SONUCU" if ek.get("grade") else "EK-1 TAMAMLANMADI",
       8.6, "b", accent, True, 124)
-    t(54, 170, grade or "Değerlendirme bekleniyor", 21, "b", accent, w=340)
+    t(54, 170, grade or assessment.get("pending_label", "Değerlendirme bekleniyor"), 21, "b", accent, w=340)
     reason = clean(ek.get("reason"))
     if not ek.get("grade") and grade and assessment.get("preliminary_reasons"):
         reason += " " + assessment["preliminary_reasons"][0]
@@ -604,13 +604,13 @@ def generate_building_pdf(
                 "Taşıyıcı olmayan elemanlarda deprem hasarı  /  "
                 + yn(interior_inputs["nonstructural"])
             )
-        if "permit_date" in interior_inputs:
-            paragraph(
-                "Ruhsat tarihi  /  "
-                + clean(interior_inputs.get("permit_date"))
-                + "    •    4708 kapsamı  /  "
-                + yn(interior_inputs.get("law4708"))
-            )
+    if interior_inputs.get("permit_date") is not None or interior_inputs.get("law4708") is not None:
+        paragraph(
+            "Ruhsat tarihi  /  "
+            + clean(interior_inputs.get("permit_date"))
+            + "    •    4708 kapsamı  /  "
+            + yn(interior_inputs.get("law4708"))
+        )
     for warning in assessment.get("warnings", []):
         paragraph("•  " + warning)
     for i, r in photos:
@@ -630,7 +630,7 @@ def generate_building_pdf(
     t(
         40,
         y + 68,
-        "Kaynak   /   EK-1 §2.2.1–2.2.2.1    •    CE491 Model 6.2    /    " + code,
+        "Kaynak   /   EK-1 (22.12.2026) §2.2.1–2.2.2.1    •    CE491 Model 6.2    /    " + code,
         8.5,
         "r",
         G,

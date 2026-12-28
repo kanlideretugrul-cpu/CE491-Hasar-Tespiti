@@ -213,7 +213,7 @@ def decision_path(cat, external_result, internal, out):
                 "KATEGORI_1": "Kategori 1",
                 "KATEGORI_2": "Kategori 2",
                 "EKSIK": "Bilgi eksik",
-                "SINIR_INCELEME": "Sınır incelemesi",
+                "KATEGORI_3": "Kategori 3",
                 "KAPSAM_DISI": "Kapsam dışı",
             }.get(cat, cat),
         ),

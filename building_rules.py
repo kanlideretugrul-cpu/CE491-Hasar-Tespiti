@@ -1,26 +1,50 @@
-"""Research decision support based on EK-1, Fig. 2.8, 22 June 2025."""
+"""Research decision support based on EK-1, Fig. 2.8, effective 22 December 2026."""
 from datetime import date
 from math import isfinite
 GRADES = ("O","A","B","C","D")
 VERTICAL = {"Kolon","Perde"}
 TYPES = ("Kolon","Kiriş","Perde","Merdiven")
-VERSION = "EK1-2025-06-22-kat1-v1"
+VERSION = "EK1-2026-12-22-kat1-v2"
 
 def result(grade, reason, **extra):
     return {"grade":grade,"reason":reason,"rule_version":VERSION,**extra}
 
-def category(area, floors, system, special):
-    if system != "Betonarme" or special is True:
+CUTOFF = date(2021, 6, 23)
+
+
+def permit_route(permit_date, law4708):
+    """True when both EK-1 conditions apply, None when evidence is missing."""
+    if law4708 is False:
+        return False
+    if isinstance(permit_date, str):
+        try:
+            permit_date = date.fromisoformat(permit_date)
+        except ValueError:
+            return None
+    if type(permit_date) is not date or permit_date > date.today():
+        return None
+    if permit_date <= CUTOFF:
+        return False
+    return law4708
+
+
+def category(area, floors, system, special, permit_date=None, law4708=None):
+    """EK-1 Table 1.1. This application only evaluates RC interiors."""
+    if system != "Betonarme":
         return "KAPSAM_DISI"
-    if area is None or floors is None or special is None:
+    if special is True or (floors is not None and floors > 15):
+        return "KATEGORI_3"
+    if special is None or area is None or floors is None:
         return "EKSIK"
-    if not isfinite(area) or area <= 0 or floors < 1 or int(floors)!=floors:
+    if not isfinite(area) or area <= 0 or floors < 1 or int(floors) != floors:
         return "EKSIK"
-    if area == 600:
-        return "SINIR_INCELEME"
-    if floors > 15:
-        return "KAPSAM_DISI"
-    return "KATEGORI_1" if area < 600 and floors <= 10 else "KATEGORI_2"
+    if area <= 600 and floors <= 10:
+        return "KATEGORI_1"
+    route = permit_route(permit_date, law4708)
+    if route is None:
+        return "EKSIK"
+    return "KATEGORI_2" if route else "KATEGORI_1"
+
 
 def exterior(full, partial, drift, rotation, settlement, blocked, unsafe):
     # Input measurements are maximum confirmed absolute values.
@@ -84,18 +108,31 @@ def interior(rows, critical_floor, complete, nonstructural, permit_date, law4708
             return result(None,"Taşıyıcı olmayan deprem hasarı bilgisi gerekli.",**info)
         return result("Az hasarlı" if nonstructural else "Hasarsız",
                       "Tüm taşıyıcılar O; taşıyıcı olmayan hasar durumuna göre.",**info)
-    if not any(r["confirmed_grade"] in ("C","D") for r in critical):
-        if any(r["confirmed_grade"] in ("C","D") for r in elements):
-            return result(None,"Başka katta C/D var; en hasarlı kat seçimini yeniden kontrol edin.",**info)
-        return result("Az hasarlı","İncelenen katta C/D taşıyıcı veya merdiven hasarı yok.",**info)
+    # Compare floors individually. Never pool columns from different storeys.
+    def tier(items):
+        grades = [r["confirmed_grade"] for r in items if r["element_type"] in VERTICAL]
+        if "D" in grades or grades.count("C") >= 2:
+            return 3
+        if any(r["confirmed_grade"] in ("C", "D") for r in items):
+            return 2
+        return int(any(r["confirmed_grade"] != "O" for r in items))
+
+    by_floor = {}
+    for item in elements:
+        by_floor.setdefault(str(item["floor"]).strip(), []).append(item)
+    if any(tier(items) > tier(critical) for items in by_floor.values()):
+        return result(None, "Başka katta daha ağır bulgu var. Kritik katı kontrol edin.", **info)
     if d >= 1 or c >= 2:
-        if permit_date is None or law4708 is None:
-            return result(None,"Ruhsat tarihi ve 4708 kapsamı doğrulanmalı.",**info)
-        if isinstance(permit_date,str):
-            permit_date = date.fromisoformat(permit_date)
-        if permit_date == date(2011,1,1) and law4708:
-            return result(None,"01.01.2011 sınır tarihi: uzman incelemesi.",**info)
-        if permit_date > date(2011,1,1) and law4708:
-            return result(None,"Kategori 2 yöntemi gerekli.",redirect="KATEGORI_2",**info)
-        return result("Ağır hasarlı","En hasarlı katta en az 1 D veya 2 C düşey taşıyıcı.",**info)
-    return result("Orta hasarlı","C/D taşıyıcı veya merdiven hasarı var; düşey ağır hasar koşulu yok.",**info)
+        route = permit_route(permit_date, law4708)
+        if route is None:
+            return result(None, "Ruhsat tarihi ve 4708 kapsamını doğrulayın.", **info)
+        if route:
+            return result(None, "Kategori 2 yöntemi gerekli.", redirect="KATEGORI_2", **info)
+        return result("Ağır hasarlı", "Kritik katta en az 1 D veya 2 C düşey taşıyıcı.", **info)
+    if any(r["element_type"] in ("Kiriş", "Merdiven") and
+           r["confirmed_grade"] in ("C", "D") for r in critical):
+        return result("Orta hasarlı", "Kritik katta kiriş veya merdivende C/D hasarı var.", **info)
+    if c == 1:
+        return result(None, "Tek C düşey taşıyıcı ve kiriş/merdivende C/D yok. "
+                      "EK-1 metni ve Şekil 2.8 için uzman değerlendirmesi gerekli.", **info)
+    return result("Az hasarlı", "İncelenen katta C/D taşıyıcı veya merdiven hasarı yok.", **info)
