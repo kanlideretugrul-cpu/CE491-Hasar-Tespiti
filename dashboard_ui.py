@@ -25,7 +25,7 @@ def esc(value):
 def apply_theme():
     st.markdown(
         """<style>
-    .stApp {background:linear-gradient(155deg,#f7fafd 0%,#ecf2f9 100%);}
+    .stApp {background:linear-gradient(155deg,#fafcfc 0%,#edf3f4 100%);}
     [data-testid="stSidebar"] {background:linear-gradient(165deg,#112238,#1c344e);}
     [data-testid="stSidebar"] [data-testid="stMarkdownContainer"],
     [data-testid="stSidebar"] label,
@@ -34,11 +34,12 @@ def apply_theme():
     .block-container {max-width:1360px;padding-top:1.6rem;padding-bottom:3.5rem;}
 
     .ce-hero {
-        background:linear-gradient(115deg,#122841 0%,#1f466b 65%,#265884 100%);
+        background:linear-gradient(115deg,#0e223a 0%,#143752 65%,#12535c 100%);
         border-radius:16px;padding:1.45rem 1.85rem;margin:0 0 1.05rem;
         box-shadow:0 10px 28px rgba(18,40,65,0.16);color:#fff;
     }
-    .ce-kicker {color:#9ad9da;font-size:.73rem;letter-spacing:.13em;font-weight:750;margin-bottom:.32rem;text-transform:uppercase;}
+    .ce-kicker {color:#8de9df;font-size:.73rem;letter-spacing:.13em;font-weight:750;margin-bottom:.32rem;text-transform:uppercase;}
+    .ce-kicker .ce-team {text-transform:none;letter-spacing:.025em;color:#fff;font-weight:600;font-size:.84rem;}
     .ce-hero h1 {font-size:clamp(1.45rem,2.6vw,2.05rem);color:#fff;letter-spacing:-.03em;padding:0;margin:0 0 .35rem;line-height:1.2;}
     .ce-hero p {color:#d8e6f3;margin:0;font-size:.93rem;line-height:1.45;}
 
@@ -46,18 +47,18 @@ def apply_theme():
         display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 1.2rem;
     }
     .ce-flow-item {
-        background:#fff;border:1px solid #d5e2ee;border-left:4px solid #2463a0;
+        background:#fff;border:1px solid #d5e2ee;border-left:4px solid #0c928b;
         border-radius:10px;padding:.65rem .9rem;box-shadow:0 2px 8px rgba(20,45,70,0.04);
     }
-    .ce-flow-item small {display:block;color:#2463a0;font-size:.71rem;font-weight:750;letter-spacing:.08em;text-transform:uppercase;}
-    .ce-flow-item b {color:#16293f;font-size:.89rem;}
+    .ce-flow-item small {display:block;color:#076e69;font-size:.71rem;font-weight:750;letter-spacing:.08em;text-transform:uppercase;}
+    .ce-flow-item b {color:#27343e;font-size:.89rem;}
 
     .ce-section {
         display:flex;gap:.75rem;align-items:center;margin:1.75rem 0 .85rem;
         padding-bottom:.55rem;border-bottom:2px solid #d4e1ee;
     }
     .ce-section-num {
-        background:#1b4975;color:#fff;border-radius:8px;padding:.32rem .68rem;
+        background:#12334c;color:#fff;border-radius:8px;padding:.32rem .68rem;
         font-size:.78rem;font-weight:750;letter-spacing:.06em;
     }
     .ce-section h2 {margin:0;padding:0;font-size:1.22rem;color:#14273d;letter-spacing:-.02em;font-weight:750;}
@@ -68,7 +69,7 @@ def apply_theme():
         border-bottom:1px solid #dbe5f0;padding-bottom:.42rem;
     }
     .ce-step span {
-        background:#dceaf7;color:#1e5484;border-radius:7px;padding:.24rem .52rem;
+        background:#d9f4f0;color:#075c5a;border-radius:7px;padding:.24rem .52rem;
         font-size:.74rem;font-weight:750;
     }
 
@@ -115,9 +116,9 @@ def apply_theme():
     [data-testid="stVerticalBlockBorderWrapper"] {background:#fff;border-radius:13px;box-shadow:0 3px 12px rgba(23,53,75,0.04);}
     [data-testid="stMetric"] {background:#fff;border:1px solid #dce5ef;border-radius:12px;padding:.8rem .95rem;box-shadow:0 2px 10px rgba(23,53,75,0.04);}
     [data-testid="stExpander"] {background:#fff;border:1px solid #dce5ef;border-radius:11px;}
-    [data-testid="stFileUploaderDropzone"] {background:#f2f7fc;border:1.5px dashed #adc5dc;border-radius:12px;padding:1rem;}
+    [data-testid="stFileUploaderDropzone"] {background:#f3faf9;border:1.5px dashed #91bcb9;border-radius:12px;padding:1rem;}
     [data-testid="stImage"] img {object-fit:contain;max-height:380px;width:auto;max-width:100%;border-radius:9px;}
-    [data-testid="stMain"] button[kind="primary"]:not(:disabled) {background:#1f588e;border-color:#1f588e;box-shadow:0 3px 10px rgba(31,88,142,0.22);border-radius:9px;}
+    [data-testid="stMain"] button[kind="primary"]:not(:disabled) {background:#08736f;border-color:#08736f;box-shadow:0 3px 10px rgba(8,115,111,0.22);border-radius:9px;}
     [data-testid="stMain"] button:not(:disabled) {border-radius:9px;}
 
     @media(max-width:768px){
@@ -133,7 +134,7 @@ def apply_theme():
 def hero_header():
     st.markdown(
         """<div class="ce-hero">
-            <div class="ce-kicker">Gebze Teknik Üniversitesi · İnşaat Mühendisliği · CE491 · Model 6.2</div>
+            <div class="ce-kicker">Gebze Teknik Üniversitesi · İnşaat Mühendisliği · CE491 · <span class="ce-team">Tuğrul Kanlıdere, Mert Akıncı, Ömer Hamza Araz</span></div>
             <h1>Bina Hasar Tespit ve Analiz Programı</h1>
             <p>Deprem sonrası betonarme yapılar için bina bilgileri, etkileşimli konum haritası, dinamik 3B bina modeli, dış inceleme, yapay zekâ destekli fotoğraf analizi ve otomatik PDF raporlama tek sayfada.</p>
         </div>

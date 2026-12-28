@@ -23,7 +23,6 @@ from crack_engine import CrackEngine
 from dashboard_ui import (
     apply_theme,
     decision_path,
-    disclaimer_box,
     floor_overview,
     grade_badge_html,
     grade_chart,
@@ -219,11 +218,8 @@ st.session_state.setdefault("photo_order", [])
 
 # --- Top Hero Header + Reset Action ---
 hero_header()
-top_left, top_right = st.columns([5, 1.3])
-with top_left:
-    disclaimer_box(DISCLAIMER_TEXT)
+_, top_right = st.columns([5, 1.3])
 with top_right:
-    st.write("")
     if st.button("Yeni İnceleme / Temizle", use_container_width=True):
         reset_session()
         st.rerun()
