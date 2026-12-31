@@ -1,0 +1,108 @@
+<!doctype html><html lang="tr"><meta charset="utf-8">
+<style>
+*{box-sizing:border-box}body{margin:0;color:#102a43;font:13px system-ui;background:white}
+header,footer,aside{display:flex;align-items:center;gap:9px;flex-wrap:wrap;padding:9px 2px}
+aside{font:12px monospace;color:#45627b;justify-content:space-between}
+button,select{font:inherit;border:1px solid #cfdae3;color:inherit;background:white;padding:7px 11px;border-radius:4px;cursor:pointer}
+button:hover,button[aria-pressed=true]{background:#e5f6f4;color:#08756f}
+label{display:flex;align-items:center;gap:3px}input{accent-color:#08756f}
+main{position:relative;border:1px solid #dce3ea;background:linear-gradient(#d5e2ee40 1px,transparent 1px),linear-gradient(90deg,#d5e2ee40 1px,transparent 1px),#f7fafc;background-size:24px 24px}
+canvas{width:100%;height:397px;display:block;cursor:grab;touch-action:none}canvas:active{cursor:grabbing}
+#tip{position:absolute;left:8px;bottom:8px;color:white;background:#102a43ed;padding:8px;pointer-events:none;max-width:94%}
+#legend{display:flex;gap:10px;flex-wrap:wrap}i{display:inline-block;width:9px;height:9px;margin-right:4px}
+@media(max-width:600px){canvas{height:310px}header,footer{font-size:12px;gap:5px}button,select{padding:6px}}
+</style>
+<header><select id="floor" aria-label="Kat"><option value="-1">Tüm katlar</option></select>
+<label><input type="checkbox" checked id="labels">Eleman kodları</label>
+<label><input type="checkbox" id="damaged">Yalnızca hasarlı</label>
+<select id="pick" aria-label="Eleman bilgileri"><option value="">Eleman bul</option></select></header>
+<main><canvas aria-label="Döndürülebilir temsili hasar haritası"></canvas><div id="tip" hidden></div></main>
+<footer><button id="rotate" aria-pressed="false">Döndür</button><button id="plus" aria-label="Yakınlaştır">＋</button><button id="minus" aria-label="Uzaklaştır">−</button><button id="reset">Sıfırla</button><div id="legend"></div></footer>
+<aside><span id="stats"></span><span>Sürükle · Döndür &nbsp; / &nbsp; Tekerlek · Yakınlaştır</span></aside>
+<script>
+const scene=__SCENE__;
+const $=id=>document.getElementById(id),canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d');
+const floorName=i=>scene.levels[i]+(/^\d+$/.test(scene.levels[i])?'. Kat':' Kat');
+scene.levels.forEach((_,i)=>$('floor').add(new Option(floorName(i),i)));
+scene.marks.forEach((m,i)=>$('pick').add(new Option(floorName(m.level)+' · '+m.code+' / '+m.grade,i)));
+for(const [g,col] of Object.entries({'Kayıt yok':'#93a7ba',...scene.colors})){
+ const node=document.createElement('span');node.innerHTML='<i style="background:'+col+'"></i>'+g;$('legend').append(node)
+}
+let yaw=.57,tilt=.42,zoom=1,drag=null,spin=false,hits=[],hover=null;
+const [X,Y,Z]=scene.size,story=Z/scene.levels.length;
+function path(points,color,width,fill=false){
+ ctx.beginPath();points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));
+ if(fill){ctx.closePath();ctx.fillStyle=color+'88';ctx.fill()}
+ ctx.strokeStyle=color;ctx.lineWidth=width;ctx.lineJoin='round';ctx.stroke()
+}
+function draw(){
+ const w=canvas.clientWidth,h=canvas.clientHeight,d=window.devicePixelRatio||1;
+ if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(h*d)){canvas.width=w*d;canvas.height=h*d}
+ ctx.setTransform(d,0,0,d,0,0);ctx.clearRect(0,0,w,h);
+ const f=+$('floor').value,visible=k=>f<0||f===k,high=f<0?Z:story;
+ const a=Math.cos(yaw),b=Math.sin(yaw),c=Math.cos(tilt),s=Math.sin(tilt);
+ const scale=zoom*Math.min((w-72)/Math.hypot(X,Y),(h-62)/(Math.hypot(X,Y)*s+high*c));
+ function project([x,y,z]){
+   x-=X/2;y-=Y/2;z-=(f<0?0:f*story)+high/2;
+   return [w/2+(a*x-b*y)*scale,h/2-((b*x+a*y)*s+c*z)*scale]
+ }
+ const weight=Math.max(1,Math.min(6,scale*.26));
+ ctx.globalAlpha=$('damaged').checked ? .14 : .75;
+ for(const [k,ps] of scene.frame)if(visible(k)){
+   const v=ps[0][2]!==ps[1][2];path(ps.map(project),v?'#93a8bc':'#68859e',v?weight:weight*.87)
+ }
+ ctx.globalAlpha=1;hits=[];
+ const selected=$('pick').value;
+ for(let i=scene.marks.length-1;i>=0;i--){
+   const m=scene.marks[i];if(!visible(m.level)||($('damaged').checked&&m.grade==='O'))continue;
+   const ps=m.points.map(project),color=scene.colors[m.grade],hot=String(i)===selected||hover===i;
+   if(hot)path(ps,'#102a43',weight+7);
+   path(ps,color,weight+3,ps.length>2);
+   if(m.kind==='Merdiven')for(let n=1;n<10;n++){
+     const at=(p,q)=>p.map((x,j)=>x+(q[j]-x)*n/10);path([at(ps[0],ps[3]),at(ps[1],ps[2])],color,1)
+   }
+   const mid=j=>ps.reduce((sum,p)=>sum+p[j],0)/ps.length;
+   hits.push({i,x:mid(0),y:mid(1),ps,color,m})
+ }
+ const occupied=[];ctx.font='bold 11px monospace';
+ for(const hit of hits.slice().reverse()){
+   const {i,x,y,m,color}=hit;if(!$('labels').checked&&String(i)!==selected&&i!==hover)continue;
+   const label=m.code+' · '+m.grade,width=ctx.measureText(label).width+12;
+   for(let n=0;n<22;n++){
+    const u=Math.max(1,Math.min(w-width-1,x+(n%2?-width-13:13))),v=y-10+(n%4<2?1:-1)*Math.ceil(n/4)*22;
+    if(v<1||v>h-21||occupied.some(([l,t,r])=>v<t+21&&v+21>t&&u<r+3&&u+width+3>l))continue;
+    occupied.push([u,v,u+width]);hit.box=[u,v,width];
+    path([[x,y],[u+width/2,v+10]],color,1);ctx.fillStyle=color;ctx.fillRect(u,v,width,20);
+    ctx.fillStyle='white';ctx.fillText(label,u+6,v+14);break
+   }
+ }
+ const m=scene.marks[hover??selected];$('tip').hidden=!m;
+ if(m){
+   const info=[floorName(m.level),m.kind,m.code,'Sınıf '+m.grade,'Fotoğraf '+m.photos.slice(0,5).join(', ')+(m.photos.length>5?' …':'')];
+   if(m.evidence.length)info.push('Model '+m.evidence.slice(0,3).join(' · '));
+   $('tip').textContent=info.join('   /   ')
+ }
+ $('stats').textContent=scene.nx+' × '+scene.ny+' aks   ·   '+hits.length+' eleman gösteriliyor';
+}
+function stop(){spin=false;$('rotate').textContent='Döndür';$('rotate').setAttribute('aria-pressed','false')}
+function animate(){if(spin){yaw+=.006;draw();requestAnimationFrame(animate)}}
+$('rotate').onclick=()=>{if(spin)return stop();spin=true;$('rotate').textContent='Durdur';$('rotate').setAttribute('aria-pressed','true');animate()};
+canvas.onpointerdown=e=>{stop();drag=[e.clientX,e.clientY];canvas.setPointerCapture(e.pointerId)};
+canvas.onpointermove=e=>{
+ if(drag){yaw+=(e.clientX-drag[0])*.009;tilt=Math.max(.05,Math.min(1.5,tilt+(e.clientY-drag[1])*.008));drag=[e.clientX,e.clientY];hover=null;draw();return}
+ const x=e.offsetX,y=e.offsetY;
+ const match=hits.slice().reverse().find(({box,ps})=>{
+   if(box&&x>=box[0]&&x<=box[0]+box[2]&&y>=box[1]&&y<=box[1]+20)return true;
+   return ps.some(([u,v],j)=>{const [a,b]=ps[(j+1)%ps.length],dx=a-u,dy=b-v;
+    const t=Math.max(0,Math.min(1,((x-u)*dx+(y-v)*dy)/(dx*dx+dy*dy||1)));return Math.hypot(x-u-t*dx,y-v-t*dy)<7})
+ });hover=match?.i??null;draw()
+};
+canvas.onlostpointercapture=()=>drag=null;canvas.onpointerleave=()=>{hover=null;draw()};
+function magnify(k){zoom=Math.min(5,Math.max(.4,zoom*k));draw()}
+canvas.onwheel=e=>{e.preventDefault();magnify(e.deltaY<0?1.1:1/1.1)};
+$('plus').onclick=()=>magnify(1.2);$('minus').onclick=()=>magnify(1/1.2);
+for(const key of ['floor','damaged','labels'])$(key).onchange=()=>{$('pick').value='';hover=null;draw()};
+$('pick').onchange=()=>{const m=scene.marks[$('pick').value];if(m){$('floor').value=m.level;$('damaged').checked=false;zoom=1}draw()};
+$('reset').onclick=()=>{stop();yaw=.57;tilt=.42;zoom=1;hover=null;$('pick').value='';$('floor').value=-1;$('labels').checked=true;$('damaged').checked=false;draw()};
+new ResizeObserver(draw).observe(canvas);draw()
+</script></html>

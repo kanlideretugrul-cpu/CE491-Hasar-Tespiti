@@ -17,7 +17,8 @@ from streamlit_folium import st_folium
 from aruco_scale import analyze_card
 from assessment_engine import SCOPE_MESSAGES, CATEGORY_LABELS, DISCLAIMER_TEXT, evaluate_building_assessment
 from auto_rules import assess
-from building_3d import building_3d_html, building_dimensions
+from building_3d import building_dimensions
+from damage_map import PREFIX, NOTICE, build_scene, interactive
 from building_rules import GRADES, TYPES
 from crack_engine import CrackEngine
 from inspection_ui import exterior_fields, exterior_summary, building_result
@@ -226,13 +227,13 @@ with top_right:
 
 
 # ==============================================================================
-# BÖLÜM 1: BİNA BİLGİLERİ, HARİTA KONUMU VE DİNAMİK 3B BİNA MODELİ
+# BÖLÜM 1: BİNA BİLGİLERİ VE HARİTA KONUMU
 # ==============================================================================
 metadata_slot = st.empty()
-nav_slot = st.empty()
-section_header("01", "Bina Bilgileri, Konum Haritası ve 3B Temsili Bina Modeli")
+nav_slot = st.container(key="ceSticky")
+section_header("01", "Bina Bilgileri ve Konum Haritası")
 
-col_info, col_3d = st.columns([1.15, 1.0], gap="small")
+col_info, col_map = st.columns([1.15, 1.0], gap="small")
 
 with col_info:
     with st.container(key="vcard0"):
@@ -291,13 +292,8 @@ with col_info:
             "Eşik aşılırsa ruhsat ve 4708 kapsamı da değerlendirilir."
         )
 
-with col_3d:
-    with st.container(key="vcard1"):
-        card_title("Dinamik 3B Temsili Bina Modeli", "Taşıyıcı çerçeve")
-        model_slot = st.container()
-
 # Interactive Location Map (OpenStreetMap / Folium)
-with st.container(key="vcard2"):
+with col_map.container(key="vcard2"):
     card_title("Bina Konumu — İnteraktif Harita (OpenStreetMap)")
     st.caption("Harita üzerinde binanın bulunduğu noktaya tıklayarak enlem ve boylam koordinatlarını otomatik olarak seçebilirsiniz.")
 
@@ -485,6 +481,16 @@ with st.container(key="vcard8"):
 photo_records: list[dict] = []
 fl_list = floor_choices(b_floors)
 
+def update_default_code(key, number):
+    code_key = f"photo_code_{key}"
+    current = st.session_state.get(code_key, "")
+    previous = st.session_state.get(f"default_code_{key}", f"S{number:02d}")
+    if current == previous:
+        prefix = PREFIX.get(st.session_state[f"photo_type_{key}"], "E")
+        st.session_state[code_key] = f"{prefix}{number:02d}"
+        st.session_state[f"default_code_{key}"] = st.session_state[code_key]
+
+
 if st.session_state["photo_order"]:
     analysis_slot = st.empty()
     photo_grid = st.container(key="vphotos")
@@ -543,11 +549,11 @@ if st.session_state["photo_order"]:
                     "Eleman Tipi",
                     ELEMENT_TYPE_OPTIONS,
                     index=0,
-                    key=f"photo_type_{pkey}",
+                    key=f"photo_type_{pkey}", on_change=update_default_code, args=(pkey, idx),
                 )
+                st.session_state.setdefault(f"photo_code_{pkey}", f"S{idx:02d}")
                 chosen_code = c_code.text_input(
                     "Eleman Kodu",
-                    value=f"S{idx:02d}",
                     key=f"photo_code_{pkey}",
                     placeholder="S01",
                 )
@@ -638,7 +644,11 @@ else:
     st.info("Henüz analiz edilmiş fotoğraf yok. Yukarıdan bir veya birden fazla hasar fotoğrafı yükleyip analiz edebilirsiniz.")
 
 
-# --- 2.3 Genel Bina Hasar Değerlendirmesi ---
+if photo_records:
+    step_label("2.3", "Etkileşimli 3B hasar haritası")
+    model_slot = st.container(key="vcardDamage")
+
+
 section_header("03", "Genel Bina Hasar Değerlendirmesi")
 
 # Never infer an inspection or a complete inventory from uploaded photos.
@@ -675,7 +685,7 @@ if assessment["internal_used"] and elements:
 with metadata_slot.container():
     summary([("Bina kodu", b_code or "—"), ("Bina adı", b_name or "—"),
              ("Taşıyıcı sistem", b_system), ("Yönetmelik", "EK-1 §2.2.1–2.2.2.1")])
-with nav_slot.container():
+with nav_slot:
     workflow(assessment)
 with exterior_slot.container():
     exterior_summary(exterior_inputs, assessment["exterior_result"])
@@ -692,22 +702,33 @@ else:
     if assessment["ek1_result"].get("redirect"):
         notice += " Kritik kat bulguları ve ruhsat bilgileri nedeniyle yöntem değişti."
     scope_slot.warning(notice + " Fotoğraflar eleman bazında analiz edilebilir.")
-with model_slot:
-    html_3d = building_3d_html(
-        floors=b_floors,
-        base_area=b_area,
-        building_name=b_name,
-        building_code=b_code,
-        damage_grade=assessment.get("display_grade"),
-        height_px=475,
-    )
-    if hasattr(st, "iframe"):
-        st.iframe(html_3d, height=485)
-    else:
-        components.html(html_3d, height=485)
-    summary([("Kat", b_floors), ("Kat yüksekliği", f"{dims['story_height_m']:.2f} m"),
-             ("Taban", f"{b_area:g} m²"), ("Yükseklik", f"≈ {dims['total_height_m']:.1f} m")])
-    st.caption("Temsili çerçeve · Akslar ve eleman konumları şematiktir.")
+if photo_records:
+    scene = build_scene(b_floors, b_area, assessment["aggregated_elements"], photo_records)
+    with model_slot:
+        card_title("Temsili taşıyıcı sistem", b_name or b_code)
+        st.caption(NOTICE)
+        if scene["stride"] > 1:
+            st.caption("Yoğun akslarda gri çerçeve seyreltilmiştir. Eşleşen elemanlar korunur.")
+        if scene["issues"]:
+            st.warning("Haritaya yerleştirilemeyen kayıtlar • " + " / ".join(scene["issues"]))
+        if not scene["marks"]:
+            st.info("Haritada göstermek için geçerli kodu olan bir taşıyıcı elemanı bina hesabına dahil edin.")
+        html_3d = interactive(scene)
+        if hasattr(st, "iframe"):
+            st.iframe(html_3d, height=575)
+        else:
+            components.html(html_3d, height=575, scrolling=True)
+        summary([("Serbest kat", b_floors), ("Akslar", f"{scene['nx']} × {scene['ny']}"),
+                 ("Kat başına kolon", scene["limits"]["S"]), ("Eşleşen eleman", len(scene["marks"]))])
+        with st.expander("Numaralandırma ve eleman listesi"):
+            st.write("Her katta sol alttan başlayarak sağa, sonra üst sıraya ilerleyin. "
+                     "Kiriş ve perdelerde önce X, sonra Y doğrultusu gelir. Merdivenler aks gözlerine yerleşir.")
+            st.caption("   /   ".join(f"{name} {prefix}01–{prefix}{scene['limits'][prefix]:02}"
+                                     for name, prefix in PREFIX.items()))
+            if scene["marks"]:
+                st.dataframe([{"Kat": scene["levels"][m["level"]], "Kod": m["code"], "Tür": m["kind"],
+                               "Sınıf": m["grade"], "Fotoğraf": ", ".join(map(str, m["photos"]))}
+                              for m in scene["marks"]], hide_index=True)
 building_result(assessment, exterior_inputs, photo_records, fl_list, nonce)
 
 for warn in assessment["warnings"]:

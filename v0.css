@@ -144,3 +144,15 @@
 .obs-ticks span:not(:first-child):not(:last-child)::before {content:"";position:absolute;left:50%;top:-28px;height:15px;border-left:1px solid var(--navy)}
 .stApp [data-testid=stSlider] [data-rac]:has(>[data-testid=stSliderThumbValue]) {z-index:1}
 .stApp [data-testid=stSlider] [role=slider] {background:var(--navy);border-radius:1px;cursor:ew-resize}
+
+/* Keep stage links below Streamlit's toolbar and clear of anchored headings. */
+.stApp .st-key-ceSticky {position:sticky;top:3.75rem;z-index:90;background:var(--bg);padding:4px 0;box-shadow:0 5px 9px -7px #102a4344}
+.stApp .ce-heading {scroll-margin-top:9rem}
+.stApp .ce-nav a:focus,.stApp .ce-nav a:hover {background:#e7f6f4;box-shadow:inset 0 -2px var(--teal)}
+@media(max-width:760px){
+.stApp .ce-nav {grid-template-columns:repeat(4,minmax(0,1fr))}
+.stApp .ce-nav a {justify-content:center;flex-direction:column;padding:6px 1px;font-size:10px;gap:3px;text-align:center}
+.stApp .ce-nav small {display:none}
+.stApp .ce-heading {scroll-margin-top:10rem}
+}
+.stApp [data-testid=stVerticalBlock]>div:has(>.st-key-ceSticky) {position:sticky;top:3.75rem;z-index:90}

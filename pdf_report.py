@@ -441,6 +441,86 @@ def generate_building_pdf(
     t(54, 724, "DIŞ İNCELEME SONUCU", 9, "b", mint)
     p(54, 744, clean(assessment["exterior_result"].get("reason")), 485, 9, 12, W)
 
+    if photos:
+        from damage_map import build_scene, draw_view, NOTICE
+
+        scene = build_scene(floors, area, elements, photo_records)
+        top("3B yapısal hasar haritası")
+        t(40, 114, f"{scene['nx']} × {scene['ny']} aks   /   {floors} serbest kat   /   "
+          f"{len(scene['marks'])} eşleşen eleman   /   {len(scene['issues'])} uyarı", 9, "b", T)
+        for x, title, angle in [(40, "01   /   Ön görünüş", .57), (305, "02   /   Karşı açı", .57+3.14159265)]:
+            rect(x, 130, 250, 269)
+            frame(x, 130, 250, 269)
+            t(x+10, 149, title, 8.5, "b", G)
+            draw_view(c, scene, x+3, 842-397, 244, 243, angle)
+        for j, g in enumerate(GRADES):
+            rect(40+67*j, 415, 10, 10, colors[g])
+            t(55+67*j, 424, g+" sınıfı", 8, "b")
+        rect(390, 415, 10, 10, "#B5C4D3")
+        t(405, 424, "Eşleşen kayıt yok", 8, "r", G)
+        p(40, 447, NOTICE + (" Yoğun akslarda gri çerçeve sadeleştirilmiştir." if scene["stride"] > 1 else ""),
+          515, 9, 13, G)
+        y = 500
+
+        def map_heading(label):
+            nonlocal y
+            if y > 716:
+                top("3B hasar haritası   /   Devam")
+                y = 128
+            h(y, label)
+            y += 24
+
+        if scene["issues"]:
+            map_heading("Eşleşme uyarıları")
+            for issue in scene["issues"]:
+                for part in wrapped(issue, 510, "r", 9):
+                    if y > 768:
+                        map_heading("Eşleşme uyarıları / devam")
+                    t(40, y, part, 9, "r", R)
+                    y += 14
+            y += 10
+        if not scene["marks"]:
+            map_heading("Harita durumu")
+            p(40, y, "Haritaya yerleştirilebilen taşıyıcı eleman yok. Gri çerçeve hasarsızlık anlamına gelmez.")
+        else:
+            map_heading("Kat bazlı dağılım   /   Eşleşen elemanlar")
+            for level, floor in enumerate(scene["levels"]):
+                marks = [m for m in scene["marks"] if m["level"] == level]
+                if not marks:
+                    continue
+                if y > 761:
+                    map_heading("Kat bazlı dağılım / devam")
+                t(40, y, floor_text(floor), 9, "b")
+                for j, g in enumerate(GRADES):
+                    x = 165 + 76*j
+                    rect(x, y-8, 7, 8, colors[g])
+                    t(x+12, y, f"{g}   {sum(m['grade']==g for m in marks)}", 9, "b")
+                y += 20
+            y += 8
+
+            def mark_header():
+                nonlocal y
+                map_heading("Eleman listesi   /   D sınıfından O sınıfına")
+                rect(40, y-12, 515, 20, N)
+                for x, text in zip([48,145,225,320,386],["Kat","Kod","Tür","Sınıf","Fotoğraf no."]):
+                    t(x, y+2, text, 8, "b", W)
+                y += 24
+
+            mark_header()
+            for m in scene["marks"]:
+                refs = ", ".join(f"{i:02d}" for i in m["photos"]) or "—"
+                for part in wrapped(refs, 164, "r", 8):
+                    if y > 765:
+                        mark_header()
+                    t(48, y, floor_text(scene["levels"][m["level"]]), 9)
+                    t(145, y, m["code"], 9, "b")
+                    t(225, y, m["kind"], 9)
+                    rect(320, y-10, 19, 14, colors[m["grade"]])
+                    t(326, y, m["grade"], 8, "b", W)
+                    t(386, y, part, 8, "r", G)
+                    line(y+7)
+                    y += 21
+
     # Balance the last two sheets so a seventh photograph never sits alone.
     start = 0
     while start < len(used):
