@@ -10,7 +10,7 @@ import matplotlib
 from PIL import Image, ImageOps
 from assessment_engine import DISCLAIMER_TEXT, extract_structural_element_rows
 from building_rules import GRADES
-from model_support import percent
+from model_support import percent, valid
 from building_3d import building_dimensions, render_building_3d_png
 from map_component import render_static_map_png
 from reportlab.lib.utils import ImageReader
@@ -31,7 +31,7 @@ W = "#FFFFFF"
 T = "#08756F"
 TEAM = "Tuğrul Kanlıdere   ·   Mert Akıncı   ·   Ömer Hamza Araz"
 R = "#AD2038"
-colors = dict(zip("OABCD", ["#137457", "#2365B2", "#FFCF53", "#CC531A", R]))
+colors = dict(zip("OABCD", ["#15803D", "#2563EB", "#D97706", "#EA580C", "#991B1B"]))
 
 # Use the fonts shipped with matplotlib on Streamlit Cloud.
 fonts = Path(matplotlib.get_data_path()) / "fonts" / "ttf"
@@ -131,15 +131,13 @@ def generate_building_pdf(
     counts = assessment["grade_counts"]
     grade = assessment.get("display_grade")
     ek = assessment["ek1_result"]
-    severity = {
-        "Hasarsız": "O",
-        "Az hasarlı": "A",
-        "Orta hasarlı": "C",
-        "Ağır hasarlı": "D",
-        "Acil yıktırılacak": "D",
-        "Yıkık": "D",
-    }
-    accent = colors.get(severity.get(grade), N)
+    # Building labels and element classes have independent meanings.
+    accent = {
+        "Hasarsız": "#15803D", "Az hasarlı": "#2563EB",
+        "Orta hasarlı": "#D97706", "Ağır hasarlı": "#EA580C",
+        "Acil yıktırılacak": "#991B1B", "Yıkık": "#762437",
+    }.get(grade, N)
+    result_label = grade.title() if grade else clean(assessment.get("pending_label"), "Değerlendirme bekleniyor")
     # Link photos to the actual counted elements. Repeated views never inflate totals.
     keys = {
         (e["floor"], e["element_code"].casefold(), e["element_type"]): e
@@ -210,21 +208,16 @@ def generate_building_pdf(
 
     def badge(x, y, g):
         rect(x, y, 27, 23, colors[g])
-        t(x + 8.5, y + 16, g, 13, "b", N if g == "B" else W)
+        t(x + 8.5, y + 16, g, 13, "b", W)
 
     def top(title):
         nonlocal page
         if page:
             c.showPage()
         page += 1
-        rect(40, 21, 34, 31, N)
-        rect(40, 21, 34, 3, T)
-        t(44, 42, "GTÜ", 11, "b", W)
-        t(83, 33, "GEBZE TEKNİK ÜNİVERSİTESİ", 9, "b")
-        t(83, 47, "İnşaat Mühendisliği Bölümü / CE491 Bitirme Projesi", 8, "r", G)
-        t(555, 33, "BİNA HASAR İNCELEME RAPORU", 9, "b", T, True)
-        t(555, 47, fit(code, 100, "r", 8.5) + "    /    " + date_str, 8.5, "r", G, True)
-        rect(40, 61, 515, 2, N)
+        t(40, 38, "GTÜ   /   İNŞAAT MÜHENDİSLİĞİ    ·    CE491", 8, "b", T)
+        t(555, 38, fit(code, 102, "r", 8) + "    /    " + date_str, 8, "r", G, True, 244)
+        rect(40, 49, 515, 1, N)
         line(792)
         t(40, 813, "CE491   /   " + TEAM, 8.4, "b", N, w=300)
         t(494, 813, "Akademik ön değerlendirme", 7.7, "r", G, True, 148)
@@ -232,9 +225,8 @@ def generate_building_pdf(
         c.doForm("pages")
         c.bookmarkPage(str(page))
         c.addOutlineEntry(title, str(page))
-        t(40, 94, title, 22 if page == 1 else 17, "b")
-        if page > 1:
-            line(102)
+        t(40, 91, f"{page:02}", 22, "r", T, w=38)
+        t(84, 91, title, 20, "b")
 
     def h(y, s):
         t(40, y, s.replace("i", "İ").upper(), 10, "b")
@@ -258,20 +250,47 @@ def generate_building_pdf(
     def finding(r):
         return clean(r.get("priority_finding"), "Görsel sınıf tahmini")
 
+    # Unnumbered cover. Keep the building result available without turning a page.
+    c.bookmarkPage("cover")
+    c.addOutlineEntry("Kapak", "cover")
+    mint = "#50DED0"
+    rect(0, 0, 595, 842, N)
+    t(40, 49, "GTÜ   /   GEBZE TEKNİK ÜNİVERSİTESİ", 10, "b", W)
+    t(555, 49, code, 10, "b", W, True, 180)
+    rect(40, 67, 515, 1, T)
+    t(40, 87, "İnşaat Mühendisliği Bölümü", 9, "r", L)
+    t(40, 290, "CE491    /    BİTİRME PROJESİ", 10, "b", mint)
+    t(38, 346, "Bina Hasar Tespit", 40, "b", W)
+    t(38, 397, "ve Analiz Programı", 40, "b", W)
+    rect(40, 425, 76, 5, mint)
+    t(40, 469, "Bina Hasar İnceleme Raporu", 16, "r", W)
+    t(40, 499, "Akademik ön değerlendirme    /    " + result_label, 11, "r", L)
+    rect(40, 651, 515, 1, T)
+    for x, y0, label, value, width in [
+        (40, 679, "YAPI", name, 225), (280, 679, "PROJE EKİBİ", TEAM, 275),
+        (40, 746, "ADRES", address, 225), (280, 746, "RAPOR TARİHİ", date_str, 275),
+    ]:
+        t(x, y0, label, 8, "b", mint)
+        p(x, y0 + 19, value, width, 9, 13, W)
+    c.showPage()
+
     top(name)
-    t(40, 115, address + "    /    " + code, 10.5, "r", G)
-    rect(40, 127, 515, 91)
-    frame(40, 127, 515, 91)
-    rect(40, 127, 4, 91, accent)
-    t(54, 144, "BİNA ÖN DEĞERLENDİRMESİ", 8.5, "b", G)
-    frame(405, 139, 138, 21, accent)
-    t(536, 153, "EK-1 KURAL SONUCU" if ek.get("grade") else "EK-1 TAMAMLANMADI",
-      8.6, "b", accent, True, 124)
-    t(54, 170, grade or assessment.get("pending_label", "Değerlendirme bekleniyor"), 21, "b", accent, w=340)
-    reason = clean(ek.get("reason"))
-    if not ek.get("grade") and grade and assessment.get("preliminary_reasons"):
-        reason += " " + assessment["preliminary_reasons"][0]
-    p(54, 185, reason, 488, 9, 12, N, maxlines=3)
+    t(40, 113, address + "    /    " + code, 9, "r", G)
+    frame(40, 126, 515, 91)
+    rect(40, 126, 190, 91, accent)
+    t(51, 144, "BİNA ÖN DEĞERLENDİRMESİ", 8, "b", W)
+    size = min(20, 168 / fm.stringWidth(result_label, "b", 1))
+    if size >= 12:
+        t(51, 178, result_label, size, "b", W, w=168)
+    else:
+        p(51, 163, result_label, 168, 10, 13, W, "b")
+    t(51, 205, "EK-1 KURAL SONUCU" if ek.get("grade") else "EK-1 TAMAMLANMADI", 8, "b", W)
+    t(241, 144, "KARAR GEREKÇESİ", 8, "b", T)
+    reason = clean(assessment.get("display_reason") or ek.get("reason"))
+    p(241, 162, reason, 303, 9, 12, N, maxlines=3)
+    line(193, 241, 303)
+    t(241, 208, assessment["category_label"], 8.5, "b", N, w=128)
+    t(544, 208, f"{assessment.get('override_count', 0)} manuel düzeltme", 8.5, "r", G, True, 166)
     rect(40, 225, 515, 40)
     rect(40, 225, 3, 40, T)
     p(50, 237, DISCLAIMER_TEXT, 495, 8.4, 11, G)
@@ -378,102 +397,121 @@ def generate_building_pdf(
         9.3,
     )
     h(467, "Dış inceleme kayıtları")
-    rect(40, 480, 515, 24, N)
-    t(50, 496, "İNCELEME KRİTERİ", 9, "b", W)
-    t(408, 496, "ÖLÇÜM / KAYIT", 9, "b", W)
     e = exterior_inputs
-    drift = e.get("drift")
-    for j, (a, v) in enumerate(
-        [
-            ("Binanın tamamında göçme", yn(e.get("full"))),
-            ("Bir veya birden fazla katta göçme", yn(e.get("partial"))),
-            (
-                "Kalıcı göreli kat ötelemesi (d/h)",
-                (
-                    num(drift, 4).rstrip("0").rstrip(",")
-                    + "  (%"
-                    + num(drift * 100)
-                    + ")"
-                    if drift is not None
-                    else "Ölçülmedi"
-                ),
-            ),
-            (
-                "Temel rijit dönmesi",
-                (
-                    num(e.get("rotation")) + "°"
-                    if e.get("rotation") is not None
-                    else "Ölçülmedi"
-                ),
-            ),
-            ("Üniform oturma / kat yüksekliği", num(e.get("settlement"), 3)),
-            ("Üniform oturma bina kullanımını engelliyor mu?", yn(e.get("blocked"))),
-            ("İç inceleme tehlikeli mi?", yn(e.get("unsafe"))),
-        ]
-    ):
-        y = 504 + 27 * j
-        if j % 2:
-            rect(40, y, 515, 27)
-        t(50, y + 18, a, 9.5, w=350)
-        t(408, y + 18, v, 9.5, "b", w=140)
-        line(y + 27)
-    rect(40, 708, 515, 66)
-    frame(40, 708, 515, 66)
-    rect(40, 708, 3, 66, T)
-    t(54, 728, "DIŞ İNCELEME SONUCU", 9, "b", T)
-    p(
-        54,
-        746,
-        clean(assessment["exterior_result"].get("reason")),
-        482,
-        9.5,
-        13,
-        maxlines=2,
-    )
+    frame(40, 480, 165, 99)
+    t(49, 498, "Göçme durumu", 9, "b")
+    for j, (label, field) in enumerate([("Tam göçme", "full"), ("Kat göçmesi", "partial")]):
+        t(49, 526 + 25*j, label, 9, "r", G)
+        t(196, 526 + 25*j, yn(e.get(field)), 9, "b", N, True)
 
-    for start in range(0, len(used), 4):
+    def gauge(x, y0, title, value, maximum, ticks, suffix=""):
+        frame(x, y0, 165, 99)
+        t(x+9, y0+18, title, 8.7, "b", w=147)
+        if value is None:
+            t(x+9, y0+48, "Ölçülmedi", 11, "r", G)
+            return
+        digits = 2 if suffix else 3
+        label = (num(value, digits) if round(value, digits) == value else str(value).replace(".", ",")) + suffix
+        if title.endswith("d/h"):
+            label += "  (%" + num(value*100) + ")"
+        t(x+9, y0+42, label, 12, "b", w=147)
+        for k, (v, tick) in enumerate(ticks):
+            pos = x + 13 + 139*v/maximum
+            if k+1 < len(ticks):
+                rect(pos, y0+56, 139*(ticks[k+1][0]-v)/maximum, 7,
+                     ("#C9EEE4", "#FFE5BB", "#F5C9CE")[k])
+            t(pos - fm.stringWidth(tick, "r", 8)/2, y0+83, tick, 8, "r", G, w=25)
+        pos = x + 13 + 139*min(1, max(0, value/maximum))
+        rect(pos-3, y0+51, 6, 17, N)
+        if value > maximum:
+            t(x+155, y0+63, "+", 9, "b", N, w=10)
+
+    gauge(215, 480, "Temel rijit dönmesi", e.get("rotation"), 4,
+          [(0,"0°"), (1,"1°"), (3,"3°"), (4,"4°")], "°")
+    gauge(390, 480, "Göreli kat ötelemesi d/h", e.get("drift"), .04,
+          [(0,"0"), (.01,"0,01"), (.03,"0,03"), (.04,"0,04")])
+    gauge(40, 589, "Üniform oturma hᵤ/h", e.get("settlement"), .5,
+          [(0,"0"), (1/3,"1/3"), (.5,"0,5")])
+    for x, label, field in [(215, "İç inceleme tehlikeli mi?", "unsafe"),
+                            (390, "Üniform oturma bina kullanımını engelliyor mu?", "blocked")]:
+        frame(x, 589, 165, 99)
+        p(x+9, 608, label, 147, 9, 12, N, "b")
+        t(x+9, 666, yn(e.get(field)), 13, "b")
+    rect(40, 704, 515, 70, N)
+    t(54, 724, "DIŞ İNCELEME SONUCU", 9, "b", mint)
+    p(54, 744, clean(assessment["exterior_result"].get("reason")), 485, 9, 12, W)
+
+    # Balance the last two sheets so a seventh photograph never sits alone.
+    start = 0
+    while start < len(used):
+        remaining = len(used) - start
+        take = 4 if remaining in (7, 8) else min(6, remaining)
+        batch = used[start:start+take]
+        start += take
         top("Taşıyıcı eleman fotoğrafları")
-        t(
-            40,
-            118,
-            f"{len(used)} fotoğraf   /   {len(elements)} ayrı eleman    •    Tekrarlanan görüntüler aynı eleman altında sayılır.",
-            9.5,
-            "r",
-            G,
-        )
-        for j, (i, r) in enumerate(used[start : start + 4]):
+        t(40, 116, f"{len(used)} fotoğraf   /   {len(elements)} ayrı eleman    •    Tekrarlanan görüntüler aynı eleman altında sayılır.", 9, "r", G)
+        height = 207 if take > 4 else 315
+        for j, (i, r) in enumerate(batch):
             x = 40 + j % 2 * 265
-            y = 140 + j // 2 * 320
-            rect(x, y, 250, 195)
-            img(r.get("image_bytes"), x, y, 250, 195, True)
-            frame(x, y, 250, 310)
-            rect(x + 7, y + 8, 78, 18, N)
-            t(x + 13, y + 20, f"FOTOĞRAF {i:02}", 8, "b", W, w=68)
-            badge(x + 216, y + 8, r["final_grade"])
-            t(x + 8, y + 212, clean(r.get("element_code")) + " / "
-              + clean(r.get("element_type")), 10.5, "b", w=148)
-            t(x + 242, y + 212, floor_text(r.get("floor")), 9, "b", T, True, 82)
-            line(y + 219, x + 8, 234)
+            y = 131 + j // 2 * (height + 10)
+            base = y + height - 91
+            rect(x, y, 250, 24, N)
+            t(x+8, y+16, f"{i:02}   /   " + clean(r.get("element_code")) + "   ·   " + clean(r.get("element_type")), 9, "b", W, w=136)
+            t(x+216, y+16, floor_text(r.get("floor")), 8, "b", W, True, 70)
+            badge(x+223, y, r["final_grade"])
+            rect(x, y+24, 250, height-115, P)
+            img(r.get("image_bytes"), x, y+24, 250, height-115, True)
+            frame(x, y, 250, height)
             for k, (label, value) in enumerate([
                 ("Hasar tanımı", finding(r)),
                 ("Model desteği", support_label(r).replace(" desteği ", " · ")),
                 ("Çatlak genişliği", width_text(r)),
             ]):
-                baseline = y + 234 + k * 16
-                t(x + 8, baseline, label, 9, "r", G, w=82)
-                t(x + 94, baseline, value, 9, "b", w=148)
+                baseline = base + 15 + k * 19
+                t(x+8, baseline, label, 8.5, "r", G, w=82)
+                t(x+92, baseline, value, 9, "b", w=150)
+            support = (r.get("support_index") or {}).get("value")
+            if valid(support) and r.get("model_grade") in GRADES:
+                rect(x+164, base+28, 76, 5, L)
+                rect(x+164, base+28, 76*support, 5, T)
             flags = []
             if r.get("control_required"):
                 flags.append("Saha doğrulaması gerekli")
             if r.get("manual_override"):
                 flags.append("Manuel düzeltme")
             if flags:
-                rect(x + 8, y + 279, 234, 22)
-                rect(x + 8, y + 279, 3, 22, R)
-                t(x + 15, y + 294, "  ·  ".join(flags), 8.7, "b", R, w=225)
+                rect(x+8, base+64, 234, 19, "#FFF1F1")
+                rect(x+8, base+64, 3, 19, R)
+                t(x+15, base+77, "  ·  ".join(flags), 8.5, "b", R, w=225)
 
-    top("Teknik ek ve saha kontrolü")
-    y = 121
+        if take % 2:
+            x = 305
+            rect(x, y, 250, height, P)
+            rect(x, y, 250, 3, T)
+            t(x+12, y+27, "İnceleme özeti", 12, "b")
+            for j, (label, value) in enumerate([
+                ("Tüm fotoğraflar", len(photos)), ("Hesap dışında", len(excluded)),
+                ("Farklı taşıyıcı eleman", len(elements)),
+                ("Saha kontrolü uyarısı", sum(bool(r.get("control_required")) for _, r in photos)),
+            ]):
+                t(x+12, y+53+j*24, label, 9)
+                t(x+237, y+53+j*24, str(value), 10, "b", T, True)
+                line(y+60+j*24, x+12, 225)
+            p(x+12, y+154, "Renkli rozetler eleman sınıfını gösterir. Model desteği otomatik tahmine aittir ve saha doğrulamasının yerini tutmaz.", 225, 9, 13)
+
+    top("Mühendislik değerlendirmesi")
+    for j, (label, value) in enumerate([
+        ("Bina kapsamı", assessment["category_label"]),
+        ("Hesaba katılan", f"{len(elements)} eleman"),
+        ("Manuel düzeltme", str(assessment.get("override_count", 0))),
+        ("Bina sonucu", result_label),
+    ]):
+        x = 40 + 130*j
+        rect(x, 111, 125, 63, P)
+        rect(x, 111, 125, 2, T if j != 3 else accent)
+        t(x+7, 131, label, 8, "b", G)
+        p(x+7, 149, value, 111, 8.5, 10, N, "b", 2)
+    y = 198
 
     def reserve(height):
         nonlocal y
@@ -509,6 +547,25 @@ def generate_building_pdf(
 
     xs = [40, 112, 168, 238, 376, 437]
     widths = [72, 56, 70, 138, 61, 118]
+    by_floor = {}
+    for item in elements:
+        bucket = by_floor.setdefault(item["floor"], dict.fromkeys(GRADES, 0))
+        bucket[item["confirmed_grade"]] += 1
+    if by_floor:
+        heading("Kat bazlı hasar özeti")
+        for j, (floor, bucket) in enumerate(by_floor.items()):
+            if y + 25 > 775:
+                reserve(25)
+                heading("Kat bazlı hasar özeti / devam")
+            t(40, y, floor_text(floor), 9, "b", w=121)
+            for k, g in enumerate(GRADES):
+                x = 170+60*k
+                rect(x, y-9, 7, 9, colors[g])
+                t(x+12, y, f"{g}   {bucket[g]}", 8.5, "b", w=47)
+            t(555, y, f"{sum(bucket.values())} eleman", 9, "r", G, True, 83)
+            line(y+6)
+            y += 22
+        y += 6
     if photos:
         paragraph(
             "Destek, otomatik sınıf için görsel üyelerin sınıf paylarını veya oylarını, varsa uyumlu YOLO bulgusunu ve A ile B için çatlak sinyallerini birleştiren deneysel bir göstergedir. Manuel düzeltmelerden etkilenmez. Tablodaki skor YOLO bulgusuna aittir. Bu değerler doğruluk olasılığı göstermez."
@@ -517,7 +574,7 @@ def generate_building_pdf(
             paragraph("İlk destek %60 altında kaldığında uygun YOLO bölgesi ayrıca incelenir. "
                       "Tam fotoğraf ve bölge görsel ağırlığı eşit paylaşır. Otomatik sınıf korunur.")
         y += 10
-        reserve(86)
+        reserve(90)
         heading("Fotoğraf bazında karar kayıtları")
         table_header()
         for i, r in photos:
@@ -549,7 +606,7 @@ def generate_building_pdf(
                     l,
                     8.7,
                     "b" if j in (0, 2) else "r",
-                    W if j == 2 and l in GRADES and l != "B" else N,
+                    W if j == 2 and l in GRADES else N,
                     w=w - 5,
                 )
             t(
@@ -589,7 +646,10 @@ def generate_building_pdf(
         if r.get("manual_override"):
             t(169, y + 82, "Manuel düzeltme", 9, "b", G)
         y += 139
+    reserve(193)
     heading("Doğrulama ve inceleme notları")
+    if fm.stringWidth(address, "r", 9) > 225*2:
+        paragraph("Adres   /   " + address)
     paragraph(assessment.get("grade_basis"), True)
     paragraph(assessment.get("display_reason"))
     if interior_inputs.get("critical_floor"):
@@ -620,8 +680,10 @@ def generate_building_pdf(
         y += 9
         heading("Mühendis değerlendirmesi")
         paragraph(final_notes)
-    reserve(75)
-    y = max(y + 8, 687)
+    if y + 80 > 775:
+        top("İnceleme onayı")
+        y = 124
+    y = 200 if y < 220 else max(y + 8, 687)
     line(y)
     t(40, y + 24, clean(inspector_name, "Belirtilmedi"), 10, "b", w=315)
     t(40, y + 41, "İnceleyen    /    " + date_str, 9, "r", G)
