@@ -24,7 +24,7 @@ def esc(value):
 
 
 def apply_theme():
-    st.markdown(
+    st.html(
         """<style>
     .ce-result {
         background:#fff;border:1px solid #d7e3ef;border-left:6px solid var(--accent);
@@ -67,7 +67,6 @@ def apply_theme():
     .ce-floor small {color:#53677d;font-size:.75rem;}
 
     </style>""" + "<style>" + Path(__file__).with_name("v0.css").read_text(encoding="utf-8") + "</style>",
-        unsafe_allow_html=True,
     )
 
 

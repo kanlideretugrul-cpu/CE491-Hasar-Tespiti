@@ -20,14 +20,11 @@ from auto_rules import assess
 from building_3d import building_3d_html, building_dimensions
 from building_rules import GRADES, TYPES
 from crack_engine import CrackEngine
+from inspection_ui import exterior_fields, exterior_summary, building_result
 from dashboard_ui import (
     apply_theme,
-    decision_path,
-    floor_overview,
     grade_badge_html,
-    grade_chart,
-    hero_header, masthead, workflow, summary, card_title, support_meter, exterior_summary,
-    result_card,
+    hero_header, masthead, workflow, summary, card_title, support_meter,
     section_header,
     step_label,
 )
@@ -388,62 +385,8 @@ section_header("02", "Hasar Analizi")
 # --- 2.1 Dışarıdan İnceleme ---
 step_label("2.1", "Dışarıdan inceleme")
 
-ext_left, ext_right = st.columns(2, gap="medium")
-with ext_left:
-    with st.container(key="vcard3"):
-        card_title("Göçme durumu")
-        ext_full = yesno_radio("Bina tamamen çökmüş mü?", key=f"ext_full_{nonce}")
-        ext_partial = yesno_radio("Bir veya daha fazla katta göçme var mı?", key=f"ext_partial_{nonce}")
+exterior_inputs, exterior_slot = exterior_fields(nonce, optional_float_input)
 
-    with st.container(key="vcard4"):
-        card_title("Temel rijit dönmesi")
-        ext_rotation, rot_err = optional_float_input(
-            "Farklı oturma kaynaklı rijit dönme (derece)",
-            key=f"ext_rotation_{nonce}",
-        )
-        if rot_err:
-            st.error(rot_err)
-        st.caption("Eşikler: 1° (Ağır hasarlı) ve 3° (Acil yıktırılacak)")
-
-with ext_right:
-    with st.container(key="vcard5"):
-        card_title("Kalıcı göreli kat ötelemesi")
-        ext_drift, drift_err = optional_float_input(
-            "En büyük kalıcı göreli kat ötelemesi d/h (oran, ör. 0,01)",
-            key=f"ext_drift_{nonce}",
-        )
-        if drift_err:
-            st.error(drift_err)
-        elif ext_drift is not None:
-            st.metric("Öteleme oranı", f"%{ext_drift * 100:.2f}")
-        st.caption("Eşikler: 0,01 ve 0,03")
-
-    with st.container(key="vcard6"):
-        card_title("Üniform oturma")
-        ext_settlement, settle_err = optional_float_input(
-            "Üniform oturma / kat yüksekliği h_u/h",
-            key=f"ext_settlement_{nonce}",
-        )
-        if settle_err:
-            st.error(settle_err)
-        ext_blocked = yesno_radio("Üniform oturma bina kullanımını engelliyor mu?", key=f"ext_blocked_{nonce}")
-
-with st.container(key="vcard7"):
-    ext_unsafe = yesno_radio("İç inceleme tehlikeli mi?", key=f"ext_unsafe_{nonce}")
-
-exterior_inputs = {
-    "full": ext_full,
-    "partial": ext_partial,
-    "drift": ext_drift,
-    "rotation": ext_rotation,
-    "settlement": ext_settlement,
-    "blocked": ext_blocked,
-    "unsafe": ext_unsafe,
-}
-
-
-# --- 2.2 Fotoğraf Üzerinden Yapay Zekâ Destekli Hasar Analizi ---
-exterior_slot = st.empty()
 step_label("2.2", "Fotoğraf üzerinden yapay zekâ destekli hasar analizi")
 
 with st.container(key="vcard8"):
@@ -735,7 +678,7 @@ with metadata_slot.container():
 with nav_slot.container():
     workflow(assessment)
 with exterior_slot.container():
-    exterior_summary(assessment["exterior_result"])
+    exterior_summary(exterior_inputs, assessment["exterior_result"])
 if photo_records:
     with analysis_slot.container():
         summary([("Fotoğraf", assessment["photo_count"]), ("Hesaba katılan eleman", len(elements)),
@@ -765,42 +708,7 @@ with model_slot:
     summary([("Kat", b_floors), ("Kat yüksekliği", f"{dims['story_height_m']:.2f} m"),
              ("Taban", f"{b_area:g} m²"), ("Yükseklik", f"≈ {dims['total_height_m']:.1f} m")])
     st.caption("Temsili çerçeve · Akslar ve eleman konumları şematiktir.")
-result_card(
-    assessment["grade_basis"],
-    assessment.get("display_grade") or assessment["pending_label"],
-    assessment.get("display_grade"),
-    assessment.get("display_reason", ""),
-)
-
-m1, m2, m3, m4 = st.columns(4)
-m1.metric("Bina Kapsamı", assessment["category_label"])
-m2.metric("Analiz Edilen Fotoğraf", assessment["photo_count"])
-m3.metric("Hesaba Katılan Eleman", len(assessment["aggregated_elements"]))
-m4.metric("Manuel Sınıf Düzeltmesi", assessment["override_count"])
-
-res_l, res_r = st.columns([1.0, 1.15], gap="medium")
-with res_l:
-    with st.container(key="vcard9"):
-        card_title("Mühendislik Karar Akışı (EK-1)")
-        decision_path(
-            assessment["category"],
-            assessment["exterior_result"],
-            assessment["internal_used"],
-            assessment["ek1_result"],
-        )
-
-with res_r:
-    with st.container(key="vcard10"):
-        card_title("Eleman Hasar Dağılımı ve Özet")
-        if assessment["aggregated_elements"]:
-            agg_df = pd.DataFrame(assessment["aggregated_elements"])
-            grade_chart(assessment["grade_counts"])
-            floor_overview(agg_df, key=f"floor_ov_{nonce}")
-        else:
-            st.caption("Bina hesabına dahil edilmiş taşıyıcı eleman (Kolon, Kiriş, Perde, Merdiven) fotoğrafı eklendiğinde sınıf ve kat dağılımı burada otomatik görüntülenir.")
-        ek_out = assessment["ek1_result"]
-        if "vertical_C" in ek_out:
-            st.write(f"**Kritik Kat ({ek_out.get('critical_floor')}) Düşey Taşıyıcılar:** C = {ek_out['vertical_C']} · D = {ek_out['vertical_D']}")
+building_result(assessment, exterior_inputs, photo_records, fl_list, nonce)
 
 for warn in assessment["warnings"]:
     st.warning(warn)
