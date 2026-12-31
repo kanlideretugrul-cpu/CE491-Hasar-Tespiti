@@ -83,11 +83,12 @@ def building_3d_html(
     overflow: hidden;
     user-select: none;
   }}
+  canvas {{touch-action:none}}
   .wrap {{
     position: relative;
     width: 100%;
     height: {height_px}px;
-    border-radius: 14px;
+    border-radius: 4px;
     overflow: hidden;
     border: 1px solid #d5e1ee;
     background: radial-gradient(circle at 50% 25%, #f9fbfe 0%, #eaf1f8 58%, #dce7f3 100%);
@@ -114,7 +115,7 @@ def building_3d_html(
     background: rgba(255, 255, 255, 0.9);
     backdrop-filter: blur(6px);
     border: 1px solid rgba(203, 217, 232, 0.9);
-    border-radius: 10px;
+    border-radius: 4px;
     padding: 7px 11px;
     box-shadow: 0 3px 12px rgba(23, 40, 63, 0.08);
   }}
@@ -135,7 +136,7 @@ def building_3d_html(
     font-size: 11px;
     font-weight: 700;
     padding: 5px 10px;
-    border-radius: 999px;
+    border-radius: 4px;
     white-space: nowrap;
     box-shadow: 0 3px 10px rgba(23, 40, 63, 0.16);
   }}
@@ -153,7 +154,7 @@ def building_3d_html(
   .hint {{
     background: rgba(255, 255, 255, 0.85);
     border: 1px solid rgba(203, 217, 232, 0.85);
-    border-radius: 8px;
+    border-radius: 4px;
     padding: 4px 8px;
     font-size: 10.5px;
     color: #52677d;
@@ -167,7 +168,7 @@ def building_3d_html(
     border: 1px solid #c6d6e6;
     background: rgba(255, 255, 255, 0.94);
     color: #18304a;
-    border-radius: 8px;
+    border-radius: 4px;
     padding: 5px 9px;
     font-size: 11.5px;
     font-weight: 600;
@@ -177,6 +178,12 @@ def building_3d_html(
   .controls button:hover {{
     background: #eef5fc;
     border-color: #2463a0;
+  }}
+  @media(max-width:440px) {{
+    .hint {{display:none}}
+    .hud-bottom {{justify-content:center}}
+    .hud-title {{overflow-wrap:anywhere}}
+    .hud-top {{flex-wrap:wrap}}
   }}
 </style>
 </head>
@@ -224,7 +231,7 @@ def building_3d_html(
   let yaw = 0.65;
   let pitch = 0.42;
   let zoom = 1.0;
-  let autoRotate = true;
+  let autoRotate = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   let dragging = false;
   let lastX = 0, lastY = 0;
 
@@ -251,24 +258,12 @@ def building_3d_html(
   }}
   function dot3(a, b) {{ return a[0]*b[0] + a[1]*b[1] + a[2]*b[2]; }}
 
-  function hexToRgb(hex) {{
-    const h = hex.replace("#", "");
-    const n = parseInt(h.length === 3 ? h.split("").map(c => c+c).join("") : h, 16);
-    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-  }}
   function shadeColor(rgb, factor, alpha=1) {{
     const r = Math.max(0, Math.min(255, Math.round(rgb[0] * factor)));
     const g = Math.max(0, Math.min(255, Math.round(rgb[1] * factor)));
     const b = Math.max(0, Math.min(255, Math.round(rgb[2] * factor)));
     return alpha < 1 ? `rgba(${{r}},${{g}},${{b}},${{alpha}})` : `rgb(${{r}},${{g}},${{b}})`;
   }}
-
-  const wallRgb = [226, 234, 243];
-  const slabRgb = [148, 165, 184];
-  const colRgb = [110, 129, 150];
-  const roofRgb = [194, 207, 222];
-  const winRgb = [67, 118, 163];
-  const accentRgb = hexToRgb(CFG.accent);
 
   function addBox(polys, x0, y0, z0, x1, y1, z1, rgb, stroke="rgba(30,52,76,0.22)", alpha=1) {{
     const v = [
@@ -296,63 +291,23 @@ def building_3d_html(
     // Foundation plinth
     addBox(polys, -hx*1.08, -0.22, -hz*1.08, hx*1.08, 0, hz*1.08, [162, 176, 192], "rgba(30,52,76,0.28)");
 
-    // Main core volume per floor
-    const colsX = Math.max(2, Math.min(6, Math.round(bw / 4.2)));
-    const colsZ = Math.max(2, Math.min(5, Math.round(bd / 4.2)));
-    const slabT = Math.min(0.14, floorH * 0.16);
-    const colW = Math.min(0.16, Math.min(sx, sz) * 0.045);
-
-    for (let f = 0; f < CFG.floors; f++) {{
-      const y0 = f * floorH;
-      const y1 = (f + 1) * floorH;
-      const inset = 0.03;
-
-      // Story wall core
-      addBox(polys, -hx+inset, y0, -hz+inset, hx-inset, y1 - slabT, hz-inset, wallRgb, "rgba(35,58,82,0.14)");
-
-      // Floor slab band
-      const isTop = (f === CFG.floors - 1);
-      addBox(polys, -hx-0.02, y1 - slabT, -hz-0.02, hx+0.02, y1, hz+0.02, isTop ? roofRgb : slabRgb, "rgba(25,45,68,0.24)");
-
-      // Window strips on front (+Z), back (-Z), right (+X), left (-X)
-      const wy0 = y0 + floorH * 0.24;
-      const wy1 = y1 - slabT - floorH * 0.14;
-      if (wy1 > wy0 + 0.04) {{
-        const winOut = 0.035;
-        // Front & Back windows
-        const bayX = sx / colsX;
-        for (let i = 0; i < colsX; i++) {{
-          const wx0 = -hx + i * bayX + bayX * 0.18;
-          const wx1 = -hx + (i + 1) * bayX - bayX * 0.18;
-          if (wx1 > wx0) {{
-            polys.push({{ pts: [[wx0,wy0,hz+winOut],[wx1,wy0,hz+winOut],[wx1,wy1,hz+winOut],[wx0,wy1,hz+winOut]], rgb: winRgb, stroke: "rgba(20,45,70,0.28)", alpha: 0.88 }});
-            polys.push({{ pts: [[wx1,wy0,-hz-winOut],[wx0,wy0,-hz-winOut],[wx0,wy1,-hz-winOut],[wx1,wy1,-hz-winOut]], rgb: winRgb, stroke: "rgba(20,45,70,0.28)", alpha: 0.88 }});
-          }}
-        }}
-        // Left & Right windows
-        const bayZ = sz / colsZ;
-        for (let j = 0; j < colsZ; j++) {{
-          const wz0 = -hz + j * bayZ + bayZ * 0.18;
-          const wz1 = -hz + (j + 1) * bayZ - bayZ * 0.18;
-          if (wz1 > wz0) {{
-            polys.push({{ pts: [[hx+winOut,wy0,wz1],[hx+winOut,wy0,wz0],[hx+winOut,wy1,wz0],[hx+winOut,wy1,wz1]], rgb: winRgb, stroke: "rgba(20,45,70,0.28)", alpha: 0.88 }});
-            polys.push({{ pts: [[-hx-winOut,wy0,wz0],[-hx-winOut,wy0,wz1],[-hx-winOut,wy1,wz1],[-hx-winOut,wy1,wz0]], rgb: winRgb, stroke: "rgba(20,45,70,0.28)", alpha: 0.88 }});
-          }}
-        }}
+    // Illustrative 4 x 3 grid, independent of element findings.
+    const xs = [-hx, -hx/3, hx/3, hx], zs = [-hz, 0, hz];
+    const t = Math.min(.09, floorH*.08, sx*.025, sz*.03);
+    const beam = Math.min(.21, floorH*.15);
+    for (const x of xs) for (const z of zs) {{
+      addBox(polys,x-t,0,z-t,x+t,sy,z+t,[143,163,184]);
+    }}
+    for (let i=1; i<=CFG.floors; ++i) {{
+      const y=i*floorH, bottom=y-beam;
+      for (const x of xs) {{
+        addBox(polys,x-t,bottom,-hz,x+t,y-t,hz,[30,73,118]);
       }}
+      for (const z of zs) {{
+        addBox(polys,-hx,bottom,z-t,hx,y-t,z+t,[30,73,118]);
+      }}
+      addBox(polys,-hx-t,y-t,-hz-t,hx+t,y,hz+t,[230,236,242],"rgba(70,97,124,.22)",.52);
     }}
-
-    // Corner structural columns full height
-    const corners = [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]];
-    for (const [cx, cz] of corners) {{
-      addBox(polys, cx - colW/2, 0, cz - colW/2, cx + colW/2, sy, cz + colW/2, colRgb, "rgba(25,45,68,0.28)");
-    }}
-
-    // Rooftop accent parapet band + stair core
-    const pH = Math.min(0.28, Math.max(0.14, floorH * 0.22));
-    addBox(polys, -hx-0.02, sy, -hz-0.02, hx+0.02, sy + pH, hz+0.02, accentRgb, "rgba(18,35,55,0.35)");
-    addBox(polys, -hx*0.24, sy + pH, -hz*0.24, hx*0.24, sy + pH + Math.min(0.65, floorH*0.65), hz*0.24, [186, 200, 214], "rgba(25,45,68,0.25)");
-
     return polys;
   }}
 
@@ -368,13 +323,13 @@ def building_3d_html(
     const rx = x * cy - z * syaw;
     const rz = x * syaw + z * cy;
 
-    const cp = Math.cos(pitch), sp = Math.sin(pitch);
+    const cp = Math.cos(pitch), sp = -Math.sin(pitch);
     const ry = y * cp - rz * sp;
     const rz2 = y * sp + rz * cp;
 
     const camDist = 21.5 / zoom;
     const depth = camDist + rz2;
-    const fov = Math.min(W, H) * 1.18;
+    const fov = Math.min(W, H) * 1.13;
     const k = fov / Math.max(2.0, depth);
     return [W * 0.5 + rx * k, H * 0.54 - ry * k, depth];
   }}
@@ -413,7 +368,7 @@ def building_3d_html(
       // Backface culling in screen space
       const ax = proj[1][0] - proj[0][0], ay = proj[1][1] - proj[0][1];
       const bx = proj[2][0] - proj[0][0], by = proj[2][1] - proj[0][1];
-      if (ax * by - ay * bx > 0) continue;
+      if (ax * by - ay * bx < 0) continue;
 
       const avgDepth = proj.reduce((s, p) => s + p[2], 0) / proj.length;
       const n = norm3(cross3(sub3(poly.pts[1], poly.pts[0]), sub3(poly.pts[2], poly.pts[0])));
@@ -475,6 +430,7 @@ def building_3d_html(
   }}, {{ passive: false }});
 
   const btnToggle = document.getElementById("toggleRot");
+  if (!autoRotate) btnToggle.textContent = "▶ Döndür";
   btnToggle.addEventListener("click", () => {{
     autoRotate = !autoRotate;
     btnToggle.textContent = autoRotate ? "⏸ Durdur" : "▶ Döndür";

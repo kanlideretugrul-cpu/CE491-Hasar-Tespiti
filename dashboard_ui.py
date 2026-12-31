@@ -1,19 +1,20 @@
 """Presentation layer for the unified single-page CE491 Building Damage Assessment UI."""
 import html
+from pathlib import Path
 import pandas as pd
 import streamlit as st
 
 PALETTE = {
-    "O": "#087f72",
-    "A": "#2673aa",
-    "B": "#ad6b12",
-    "C": "#c34b18",
-    "D": "#b42336",
-    "Hasarsız": "#087f72",
-    "Az hasarlı": "#2673aa",
-    "Orta hasarlı": "#ad6b12",
-    "Ağır hasarlı": "#c34b18",
-    "Acil yıktırılacak": "#b42336",
+    "O": "#15803D",
+    "A": "#2563EB",
+    "B": "#D97706",
+    "C": "#EA580C",
+    "D": "#991B1B",
+    "Hasarsız": "#15803D",
+    "Az hasarlı": "#2563EB",
+    "Orta hasarlı": "#D97706",
+    "Ağır hasarlı": "#EA580C",
+    "Acil yıktırılacak": "#991B1B",
     "Yıkık": "#762437",
 }
 
@@ -25,54 +26,6 @@ def esc(value):
 def apply_theme():
     st.markdown(
         """<style>
-    .stApp {background:linear-gradient(155deg,#fafcfc 0%,#edf3f4 100%);}
-    [data-testid="stSidebar"] {background:linear-gradient(165deg,#112238,#1c344e);}
-    [data-testid="stSidebar"] [data-testid="stMarkdownContainer"],
-    [data-testid="stSidebar"] label,
-    [data-testid="stSidebar"] p {color:#e6edf6;}
-    [data-testid="stSidebar"] [data-testid="stCaptionContainer"] p {color:#b9cbdc;}
-    .block-container {max-width:1360px;padding-top:1.6rem;padding-bottom:3.5rem;}
-
-    .ce-hero {
-        background:linear-gradient(115deg,#0e223a 0%,#143752 65%,#12535c 100%);
-        border-radius:16px;padding:1.45rem 1.85rem;margin:0 0 1.05rem;
-        box-shadow:0 10px 28px rgba(18,40,65,0.16);color:#fff;
-    }
-    .ce-kicker {color:#8de9df;font-size:.73rem;letter-spacing:.13em;font-weight:750;margin-bottom:.32rem;text-transform:uppercase;}
-    .ce-kicker .ce-team {text-transform:none;letter-spacing:.025em;color:#fff;font-weight:600;font-size:.84rem;}
-    .ce-hero h1 {font-size:clamp(1.45rem,2.6vw,2.05rem);color:#fff;letter-spacing:-.03em;padding:0;margin:0 0 .35rem;line-height:1.2;}
-    .ce-hero p {color:#d8e6f3;margin:0;font-size:.93rem;line-height:1.45;}
-
-    .ce-flow {
-        display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 1.2rem;
-    }
-    .ce-flow-item {
-        background:#fff;border:1px solid #d5e2ee;border-left:4px solid #0c928b;
-        border-radius:10px;padding:.65rem .9rem;box-shadow:0 2px 8px rgba(20,45,70,0.04);
-    }
-    .ce-flow-item small {display:block;color:#076e69;font-size:.71rem;font-weight:750;letter-spacing:.08em;text-transform:uppercase;}
-    .ce-flow-item b {color:#27343e;font-size:.89rem;}
-
-    .ce-section {
-        display:flex;gap:.75rem;align-items:center;margin:1.75rem 0 .85rem;
-        padding-bottom:.55rem;border-bottom:2px solid #d4e1ee;
-    }
-    .ce-section-num {
-        background:#12334c;color:#fff;border-radius:8px;padding:.32rem .68rem;
-        font-size:.78rem;font-weight:750;letter-spacing:.06em;
-    }
-    .ce-section h2 {margin:0;padding:0;font-size:1.22rem;color:#14273d;letter-spacing:-.02em;font-weight:750;}
-
-    .ce-step {
-        display:flex;gap:.65rem;align-items:center;margin:1.15rem 0 .55rem;
-        color:#18283d;font-size:1.04rem;font-weight:700;
-        border-bottom:1px solid #dbe5f0;padding-bottom:.42rem;
-    }
-    .ce-step span {
-        background:#d9f4f0;color:#075c5a;border-radius:7px;padding:.24rem .52rem;
-        font-size:.74rem;font-weight:750;
-    }
-
     .ce-result {
         background:#fff;border:1px solid #d7e3ef;border-left:6px solid var(--accent);
         border-radius:14px;padding:1.25rem 1.5rem;margin:.45rem 0 1rem;
@@ -113,49 +66,75 @@ def apply_theme():
     .ce-floorbar {display:flex;height:14px;border-radius:4px;overflow:hidden;background:#e8edf2;}
     .ce-floor small {color:#53677d;font-size:.75rem;}
 
-    [data-testid="stVerticalBlockBorderWrapper"] {background:#fff;border-radius:13px;box-shadow:0 3px 12px rgba(23,53,75,0.04);}
-    [data-testid="stMetric"] {background:#fff;border:1px solid #dce5ef;border-radius:12px;padding:.8rem .95rem;box-shadow:0 2px 10px rgba(23,53,75,0.04);}
-    [data-testid="stExpander"] {background:#fff;border:1px solid #dce5ef;border-radius:11px;}
-    [data-testid="stFileUploaderDropzone"] {background:#f3faf9;border:1.5px dashed #91bcb9;border-radius:12px;padding:1rem;}
-    [data-testid="stImage"] img {object-fit:contain;max-height:380px;width:auto;max-width:100%;border-radius:9px;}
-    [data-testid="stMain"] button[kind="primary"]:not(:disabled) {background:#08736f;border-color:#08736f;box-shadow:0 3px 10px rgba(8,115,111,0.22);border-radius:9px;}
-    [data-testid="stMain"] button:not(:disabled) {border-radius:9px;}
-
-    @media(max-width:768px){
-        .block-container{padding:1rem .8rem 2.5rem;}
-        .ce-flow{grid-template-columns:1fr;}
-        .ce-hero{padding:1.1rem 1.2rem;}
-    }
-    </style>""",
+    </style>""" + "<style>" + Path(__file__).with_name("v0.css").read_text(encoding="utf-8") + "</style>",
         unsafe_allow_html=True,
     )
 
 
 def hero_header():
     st.markdown(
-        """<div class="ce-hero">
-            <div class="ce-kicker">Gebze Teknik Üniversitesi · İnşaat Mühendisliği · CE491 · <span class="ce-team">Tuğrul Kanlıdere, Mert Akıncı, Ömer Hamza Araz</span></div>
-            <h1>Bina Hasar Tespit ve Analiz Programı</h1>
-            <p>Deprem sonrası betonarme yapılar için bina bilgileri, etkileşimli konum haritası, dinamik 3B bina modeli, dış inceleme, yapay zekâ destekli fotoğraf analizi ve otomatik PDF raporlama tek sayfada.</p>
-        </div>
-        <div class="ce-flow">
-            <div class="ce-flow-item"><small>Aşama 01</small><b>Bina Bilgileri, Harita ve 3B Model</b></div>
-            <div class="ce-flow-item"><small>Aşama 02</small><b>Dış İnceleme ve YZ Fotoğraf Analizi</b></div>
-            <div class="ce-flow-item"><small>Aşama 03</small><b>Genel Değerlendirme ve PDF Raporu</b></div>
-        </div>""",
+        '<div class="ce-inst"><div><b>Gebze Teknik Üniversitesi</b>　/　İnşaat Mühendisliği Bölümü　/　CE491 Bitirme Projesi</div>'
+        '<div class="ce-authors"><span>Tuğrul Kanlıdere</span><span>Mert Akıncı</span><span>Ömer Hamza Araz</span></div></div>',
         unsafe_allow_html=True,
     )
+
+
+def masthead():
+    st.markdown(
+        '<div class="ce-mast"><div class="ce-eyebrow">IMAGE PROCESSING ALGORITHM FOR POST-EARTHQUAKE BUILDING DAMAGE GRADING</div>'
+        '<strong>Bina Hasar Tespit ve Analiz Programı</strong>'
+        '<div class="ce-lede">Betonarme yapılarda deprem sonrası dış inceleme, yapay zekâ destekli fotoğraf analizi ve EK-1 esaslı bina değerlendirmesi.</div></div>',
+        unsafe_allow_html=True,
+    )
+
+
+def summary(items):
+    cells = ''.join(f'<div><small>{esc(label)}</small><span>{esc(value)}</span></div>' for label, value in items)
+    st.markdown(f'<div class="ce-summary">{cells}</div>', unsafe_allow_html=True)
+
+
+def workflow(assessment):
+    steps = [
+        ("Bina Bilgileri", assessment["category_label"]),
+        ("Hasar Analizi", f'{assessment["photo_count"]} fotoğraf'),
+        ("Bina Değerlendirmesi", assessment["display_grade"] or assessment["pending_label"]),
+        ("Raporlama", "PDF ve CSV"),
+    ]
+    links = ''.join(
+        f'<a href="#asama-{i:02d}" target="_self"><i>{i:02d}</i><span><b>{label}</b><small>{esc(status)}</small></span></a>'
+        for i, (label, status) in enumerate(steps, 1))
+    st.markdown(f'<nav class="ce-nav" aria-label="İnceleme aşamaları">{links}</nav>', unsafe_allow_html=True)
 
 
 def section_header(number, title):
     st.markdown(
-        f'<div class="ce-section"><span class="ce-section-num">{esc(number)}</span><h2>{esc(title)}</h2></div>',
-        unsafe_allow_html=True,
-    )
+        f'<div class="ce-heading" id="asama-{number}"><span>{number}</span><div>'
+        f'<div class="ce-eyebrow">AŞAMA {number}</div><b role="heading" aria-level="2">{esc(title)}</b></div></div>',
+        unsafe_allow_html=True)
 
 
 def step_label(number, label):
-    st.markdown(f'<div class="ce-step"><span>{esc(number)}</span>{esc(label)}</div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="ce-sub"><i>{esc(number)}</i>{esc(label)}</div>', unsafe_allow_html=True)
+
+
+def card_title(title, hint=""):
+    st.markdown(f'<div class="ce-title"><span>{esc(title)}</span><small>{esc(hint)}</small></div>',
+                unsafe_allow_html=True)
+
+
+def support_meter(grade, value, formatted):
+    width = 0 if value is None else max(0, min(100, float(value) * 100))
+    st.markdown(
+        f'<div class="ce-meter" style="--accent:{PALETTE[grade]}"><div>Model desteği · {esc(grade)}'
+        f'<strong>{esc(formatted.replace(".", ","))}</strong></div>'
+        f'<div class="track"><i style="width:{width:.2f}%"></i></div>'
+        '<small>Otomatik sınıfa ait deneysel destek. Doğruluk veya güvenli kullanım olasılığı göstermez.</small></div>',
+        unsafe_allow_html=True)
+
+
+def exterior_summary(result):
+    st.markdown(f'<div class="ce-exterior"><b>DIŞ İNCELEME · EK-1</b>{esc(result["reason"])}</div>',
+                unsafe_allow_html=True)
 
 
 def disclaimer_box(text):

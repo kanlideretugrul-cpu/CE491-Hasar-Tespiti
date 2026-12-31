@@ -26,7 +26,7 @@ from dashboard_ui import (
     floor_overview,
     grade_badge_html,
     grade_chart,
-    hero_header,
+    hero_header, masthead, workflow, summary, card_title, support_meter, exterior_summary,
     result_card,
     section_header,
     step_label,
@@ -218,8 +218,11 @@ st.session_state.setdefault("photo_order", [])
 
 # --- Top Hero Header + Reset Action ---
 hero_header()
-_, top_right = st.columns([5, 1.3])
+intro, top_right = st.columns([4, 1], vertical_alignment="center")
+with intro:
+    masthead()
 with top_right:
+    st.markdown('<a class="ce-jump" href="#asama-04" target="_self">Rapor bölümüne git ↓</a>', unsafe_allow_html=True)
     if st.button("Yeni İnceleme / Temizle", use_container_width=True):
         reset_session()
         st.rerun()
@@ -228,13 +231,15 @@ with top_right:
 # ==============================================================================
 # BÖLÜM 1: BİNA BİLGİLERİ, HARİTA KONUMU VE DİNAMİK 3B BİNA MODELİ
 # ==============================================================================
+metadata_slot = st.empty()
+nav_slot = st.empty()
 section_header("01", "Bina Bilgileri, Konum Haritası ve 3B Temsili Bina Modeli")
 
-col_info, col_3d = st.columns([1.15, 1.0], gap="large")
+col_info, col_3d = st.columns([1.15, 1.0], gap="small")
 
 with col_info:
-    with st.container(border=True):
-        st.markdown("**Genel Bina Bilgileri**")
+    with st.container(key="vcard0"):
+        card_title("Genel Bina Bilgileri", "Kimlik · geometri · taşıyıcı sistem")
         r1a, r1b = st.columns(2)
         b_code = r1a.text_input("Bina Numarası / Kodu", value="BNA-001", key=f"b_code_{nonce}", placeholder="Örn. BNA-001")
         b_name = r1b.text_input("Bina Adı", value="", key=f"b_name_{nonce}", placeholder="Örn. Cumhuriyet Apt.")
@@ -290,13 +295,13 @@ with col_info:
         )
 
 with col_3d:
-    with st.container(border=True):
-        st.markdown("**Dinamik 3B Temsili Bina Modeli**")
+    with st.container(key="vcard1"):
+        card_title("Dinamik 3B Temsili Bina Modeli", "Taşıyıcı çerçeve")
         model_slot = st.container()
 
 # Interactive Location Map (OpenStreetMap / Folium)
-with st.container(border=True):
-    st.markdown("**Bina Konumu — İnteraktif Harita (OpenStreetMap)**")
+with st.container(key="vcard2"):
+    card_title("Bina Konumu — İnteraktif Harita (OpenStreetMap)")
     st.caption("Harita üzerinde binanın bulunduğu noktaya tıklayarak enlem ve boylam koordinatlarını otomatik olarak seçebilirsiniz.")
 
     st.session_state.setdefault(f"lat_input_{nonce}", float(st.session_state["map_lat"]))
@@ -385,13 +390,13 @@ step_label("2.1", "Dışarıdan inceleme")
 
 ext_left, ext_right = st.columns(2, gap="medium")
 with ext_left:
-    with st.container(border=True):
-        st.markdown("**Göçme durumu**")
+    with st.container(key="vcard3"):
+        card_title("Göçme durumu")
         ext_full = yesno_radio("Bina tamamen çökmüş mü?", key=f"ext_full_{nonce}")
         ext_partial = yesno_radio("Bir veya daha fazla katta göçme var mı?", key=f"ext_partial_{nonce}")
 
-    with st.container(border=True):
-        st.markdown("**Temel rijit dönmesi**")
+    with st.container(key="vcard4"):
+        card_title("Temel rijit dönmesi")
         ext_rotation, rot_err = optional_float_input(
             "Farklı oturma kaynaklı rijit dönme (derece)",
             key=f"ext_rotation_{nonce}",
@@ -401,8 +406,8 @@ with ext_left:
         st.caption("Eşikler: 1° (Ağır hasarlı) ve 3° (Acil yıktırılacak)")
 
 with ext_right:
-    with st.container(border=True):
-        st.markdown("**Kalıcı göreli kat ötelemesi**")
+    with st.container(key="vcard5"):
+        card_title("Kalıcı göreli kat ötelemesi")
         ext_drift, drift_err = optional_float_input(
             "En büyük kalıcı göreli kat ötelemesi d/h (oran, ör. 0,01)",
             key=f"ext_drift_{nonce}",
@@ -413,8 +418,8 @@ with ext_right:
             st.metric("Öteleme oranı", f"%{ext_drift * 100:.2f}")
         st.caption("Eşikler: 0,01 ve 0,03")
 
-    with st.container(border=True):
-        st.markdown("**Üniform oturma**")
+    with st.container(key="vcard6"):
+        card_title("Üniform oturma")
         ext_settlement, settle_err = optional_float_input(
             "Üniform oturma / kat yüksekliği h_u/h",
             key=f"ext_settlement_{nonce}",
@@ -423,7 +428,7 @@ with ext_right:
             st.error(settle_err)
         ext_blocked = yesno_radio("Üniform oturma bina kullanımını engelliyor mu?", key=f"ext_blocked_{nonce}")
 
-with st.container(border=True):
+with st.container(key="vcard7"):
     ext_unsafe = yesno_radio("İç inceleme tehlikeli mi?", key=f"ext_unsafe_{nonce}")
 
 exterior_inputs = {
@@ -438,9 +443,10 @@ exterior_inputs = {
 
 
 # --- 2.2 Fotoğraf Üzerinden Yapay Zekâ Destekli Hasar Analizi ---
+exterior_slot = st.empty()
 step_label("2.2", "Fotoğraf üzerinden yapay zekâ destekli hasar analizi")
 
-with st.container(border=True):
+with st.container(key="vcard8"):
     up_top_l, up_top_r = st.columns([3, 1.1])
     with up_top_l:
         photo_source = st.radio("Fotoğraf kaynağı", ["Dosya seç (Çoklu)", "Fotoğraf çek"], horizontal=True, key=f"photo_src_{nonce}")
@@ -537,12 +543,13 @@ photo_records: list[dict] = []
 fl_list = floor_choices(b_floors)
 
 if st.session_state["photo_order"]:
-    st.markdown(f"**Analiz Edilen Fotoğraflar ({len(st.session_state['photo_order'])})** — Her fotoğrafın altında model tahmini, manuel sınıf düzeltme ve açıklama alanları yer alır.")
+    analysis_slot = st.empty()
+    photo_grid = st.container(key="vphotos")
     for idx, pkey in enumerate(st.session_state["photo_order"], 1):
         item = st.session_state["photo_store"].get(pkey)
         if not item:
             continue
-        with st.container(border=True):
+        with photo_grid.container(key=f"vcardPhoto{idx}"):
             if item.get("error"):
                 st.error(f"{idx}. {item['filename']} — Analiz Hatası: {item['error']}")
                 continue
@@ -552,11 +559,12 @@ if st.session_state["photo_order"]:
             model_display = model_grade if model_grade in GRADES else "Sıva / Kapsam Dışı"
             default_idx = GRADE_OPTIONS.index(model_display) if model_display in GRADE_OPTIONS else len(GRADE_OPTIONS) - 1
 
-            p_left, p_right = st.columns([1.0, 1.65], gap="medium")
+            card_title(f"Fotoğraf {idx:02}", item["filename"])
+            p_left, p_right = st.container(), st.container()
             with p_left:
                 try:
                     preview_img = ImageOps.exif_transpose(Image.open(io.BytesIO(item["image_bytes"])))
-                    st.image(preview_img, caption=f"{idx}. {item['filename']}", use_container_width=True)
+                    st.image(preview_img, use_container_width=True)
                 except Exception:
                     st.warning("Önizleme gösterilemedi.")
 
@@ -574,8 +582,8 @@ if st.session_state["photo_order"]:
 
             with p_right:
                 # Manual override & metadata controls
-                st.markdown(f"**{idx}. {item['filename']}**")
-                c_grade, c_floor, c_type, c_code = st.columns([1.25, 0.9, 1.05, 0.85])
+                c_grade, c_floor = st.columns([1.4, 1])
+                c_type, c_code = st.columns(2)
                 chosen_grade = c_grade.selectbox(
                     "Hasar Sınıfı (Model / Manuel)",
                     GRADE_OPTIONS,
@@ -611,16 +619,12 @@ if st.session_state["photo_order"]:
                     f"**Model Tahmini:** {model_display}  |  **Karar Kaynağı:** {r.get('kaynak', '—')}  |  "
                     f"**Çatlak Analizi:** {r.get('catlak_analizi', '—')}"
                 )
-                reason, support = st.columns([3, 2])
+                reason, support = st.container(), st.container()
                 reason.write(r.get("gerekce", ""))
                 index = r.get("support_index") or {}
                 if model_grade in GRADES:
-                    support.metric(
-                        f"Model desteği · {model_grade}",
-                        percent(index.get("value")),
-                        help="Deneysel birleşik skor, otomatik sınıfa aittir. "
-                             "Doğruluk veya güvenli kullanım olasılığı göstermez.",
-                    )
+                    with support:
+                        support_meter(model_grade, index.get("value"), percent(index.get("value")))
                     if "original_value" in index:
                         support.caption(f"İlk destek {percent(index['original_value'])} · Bölge analizi uygulandı.")
                     elif index.get("region_note"):
@@ -692,7 +696,7 @@ else:
 
 
 # --- 2.3 Genel Bina Hasar Değerlendirmesi ---
-step_label("2.3", "Genel bina hasar değerlendirmesi")
+section_header("03", "Genel Bina Hasar Değerlendirmesi")
 
 # Never infer an inspection or a complete inventory from uploaded photos.
 interior_inputs = {"performed": "Belirtilmedi", "complete": False,
@@ -725,6 +729,18 @@ if assessment["internal_used"] and elements:
                     interior_inputs["performed"] = "Tam"
                 assessment = evaluate_building_assessment(building_info, exterior_inputs, interior_inputs, photo_records)
 
+with metadata_slot.container():
+    summary([("Bina kodu", b_code or "—"), ("Bina adı", b_name or "—"),
+             ("Taşıyıcı sistem", b_system), ("Yönetmelik", "EK-1 §2.2.1–2.2.2.1")])
+with nav_slot.container():
+    workflow(assessment)
+with exterior_slot.container():
+    exterior_summary(assessment["exterior_result"])
+if photo_records:
+    with analysis_slot.container():
+        summary([("Fotoğraf", assessment["photo_count"]), ("Hesaba katılan eleman", len(elements)),
+                 ("Manuel düzeltme", assessment["override_count"]),
+                 ("Saha kontrolü gereken", sum(bool(r["control_required"]) for r in photo_records))])
 cat = assessment["category"]
 notice = f"**EK-1 · {assessment['category_label']}** — {SCOPE_MESSAGES[cat]}"
 if cat == "KATEGORI_1":
@@ -740,12 +756,15 @@ with model_slot:
         building_name=b_name,
         building_code=b_code,
         damage_grade=assessment.get("display_grade"),
-        height_px=438,
+        height_px=475,
     )
     if hasattr(st, "iframe"):
-        st.iframe(html_3d, height=448)
+        st.iframe(html_3d, height=485)
     else:
-        components.html(html_3d, height=448)
+        components.html(html_3d, height=485)
+    summary([("Kat", b_floors), ("Kat yüksekliği", f"{dims['story_height_m']:.2f} m"),
+             ("Taban", f"{b_area:g} m²"), ("Yükseklik", f"≈ {dims['total_height_m']:.1f} m")])
+    st.caption("Temsili çerçeve · Akslar ve eleman konumları şematiktir.")
 result_card(
     assessment["grade_basis"],
     assessment.get("display_grade") or assessment["pending_label"],
@@ -761,8 +780,8 @@ m4.metric("Manuel Sınıf Düzeltmesi", assessment["override_count"])
 
 res_l, res_r = st.columns([1.0, 1.15], gap="medium")
 with res_l:
-    with st.container(border=True):
-        st.markdown("**Mühendislik Karar Akışı (EK-1)**")
+    with st.container(key="vcard9"):
+        card_title("Mühendislik Karar Akışı (EK-1)")
         decision_path(
             assessment["category"],
             assessment["exterior_result"],
@@ -771,8 +790,8 @@ with res_l:
         )
 
 with res_r:
-    with st.container(border=True):
-        st.markdown("**Eleman Hasar Dağılımı ve Özet**")
+    with st.container(key="vcard10"):
+        card_title("Eleman Hasar Dağılımı ve Özet")
         if assessment["aggregated_elements"]:
             agg_df = pd.DataFrame(assessment["aggregated_elements"])
             grade_chart(assessment["grade_counts"])
@@ -792,9 +811,10 @@ st.caption("Kaynak: EK-1 (§2.2.1–2.2.2.1, Şekil 2.8) ve CE491 Model 6.2 Yapa
 # ==============================================================================
 # BÖLÜM 3: BİNA HASAR İNCELEME RAPORU (PDF RAPORU OLUŞTUR VE İNDİR)
 # ==============================================================================
-section_header("03", "Bina Hasar İnceleme Raporu")
+section_header("04", "Bina Hasar İnceleme Raporu")
 
-with st.container(border=True):
+with st.container(key="vcardReport"):
+    card_title("İnceleme Bilgileri ve Mühendis Notları", "PDF · A4")
     st.markdown(
         "Tüm bina bilgileri, konum koordinatları, harita görüntüsü, 3B temsili bina modeli, dış inceleme bulguları, "
         "fotoğraf bazlı yapay zekâ sınıflandırmaları, manuel düzeltmeler ve genel değerlendirme tek bir akademik PDF raporunda birleştirilir."
