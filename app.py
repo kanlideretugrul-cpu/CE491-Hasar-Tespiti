@@ -233,7 +233,7 @@ metadata_slot = st.empty()
 nav_slot = st.container(key="ceSticky")
 section_header("01", "Bina Bilgileri ve Konum Haritası")
 
-col_info, col_map = st.columns([1.15, 1.0], gap="small")
+col_permit, col_info = st.columns([1.0, 1.15], gap="small")
 
 with col_info:
     with st.container(key="vcard0"):
@@ -269,31 +269,33 @@ with col_info:
             )
         st.caption("Kamu binasında kamu mülkiyeti ve işletmesi aranır. Endüstriyel bina tanımı "
                    "600 m² üzerindeki üretim, depolama ve lojistik binalarını kapsar.")
-        b_permit = b_law = None
-        if b_system == "Betonarme" and b_special is not True and b_floors <= 15:
-            with st.expander("İnşaat ruhsatı ve yapı denetimi", expanded=b_area > 600 or b_floors > 10):
-                st.caption("Yapım yılı ruhsat yerine geçmez. EK-1 için esas tarih 23.06.2021.")
-                b_permit = st.date_input("İnşaat ruhsat tarihi", value=None,
-                    min_value=date(1900, 1, 1), max_value=date.today(), key=f"permit_{nonce}")
-                b_law = yesno_radio("4708 sayılı Kanun kapsamında mı?", f"law_{nonce}")
 
-        b_address = st.text_input(
-            "Adres / Konum Açıklaması",
-            key=f"b_addr_{nonce}",
-            placeholder="Mahalle, sokak, ilçe / il bilgisi",
-        )
+with col_permit.container(key="vcardPermit"):
+    card_title("Ruhsat ve Adres Bilgileri", "Yapı denetimi · EK-1")
+    b_permit = b_law = None
+    if b_system == "Betonarme" and b_special is not True and b_floors <= 15:
+        st.caption("Yapım yılı ruhsat yerine geçmez. EK-1 için esas tarih 23.06.2021.")
+        b_permit = st.date_input("İnşaat ruhsat tarihi", value=None,
+            min_value=date(1900, 1, 1), max_value=date.today(), key=f"permit_{nonce}")
+        b_law = yesno_radio("4708 sayılı Kanun kapsamında mı?", f"law_{nonce}")
 
-        dims = building_dimensions(b_floors, b_area)
+    b_address = st.text_input(
+        "Adres / Konum Açıklaması",
+        key=f"b_addr_{nonce}",
+        placeholder="Mahalle, sokak, ilçe / il bilgisi",
+    )
 
-        scope_slot = st.empty()
-        st.caption(
-            f"Temsili boyutlar {dims['width_m']:.1f} × {dims['depth_m']:.1f} m · H ≈ {dims['total_height_m']:.1f} m. "
-            "En alt serbest katın alanını girin. 600 m² ve 10 serbest kat dahildir. "
-            "Eşik aşılırsa ruhsat ve 4708 kapsamı da değerlendirilir."
-        )
+    dims = building_dimensions(b_floors, b_area)
+
+    scope_slot = st.empty()
+    st.caption(
+        f"Temsili boyutlar {dims['width_m']:.1f} × {dims['depth_m']:.1f} m · H ≈ {dims['total_height_m']:.1f} m. "
+        "En alt serbest katın alanını girin. 600 m² ve 10 serbest kat dahildir. "
+        "Eşik aşılırsa ruhsat ve 4708 kapsamı da değerlendirilir."
+    )
 
 # Interactive Location Map (OpenStreetMap / Folium)
-with col_map.container(key="vcard2"):
+with st.container(key="vcard2"):
     card_title("Bina Konumu — İnteraktif Harita (OpenStreetMap)")
     st.caption("Harita üzerinde binanın bulunduğu noktaya tıklayarak enlem ve boylam koordinatlarını otomatik olarak seçebilirsiniz.")
 
@@ -343,8 +345,9 @@ with col_map.container(key="vcard2"):
     )
     map_out = st_folium(
         fmap,
-        height=330,
+        height=510,
         width=None,
+        use_container_width=True,
         returned_objects=["last_clicked"],
         key=f"osm_map_{nonce}",
     )
