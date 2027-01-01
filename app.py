@@ -644,9 +644,8 @@ else:
     st.info("Henüz analiz edilmiş fotoğraf yok. Yukarıdan bir veya birden fazla hasar fotoğrafı yükleyip analiz edebilirsiniz.")
 
 
-if photo_records:
-    step_label("2.3", "Etkileşimli 3B hasar haritası")
-    model_slot = st.container(key="vcardDamage")
+step_label("2.3", "Etkileşimli 3B hasar haritası")
+model_slot = st.container(key="vcardDamage")
 
 
 section_header("03", "Genel Bina Hasar Değerlendirmesi")
@@ -702,24 +701,25 @@ else:
     if assessment["ek1_result"].get("redirect"):
         notice += " Kritik kat bulguları ve ruhsat bilgileri nedeniyle yöntem değişti."
     scope_slot.warning(notice + " Fotoğraflar eleman bazında analiz edilebilir.")
-if photo_records:
-    scene = build_scene(b_floors, b_area, assessment["aggregated_elements"], photo_records)
-    with model_slot:
-        card_title("Temsili taşıyıcı sistem", b_name or b_code)
-        st.caption(NOTICE)
-        if scene["stride"] > 1:
-            st.caption("Yoğun akslarda gri çerçeve seyreltilmiştir. Eşleşen elemanlar korunur.")
-        if scene["issues"]:
-            st.warning("Haritaya yerleştirilemeyen kayıtlar • " + " / ".join(scene["issues"]))
-        if not scene["marks"]:
-            st.info("Haritada göstermek için geçerli kodu olan bir taşıyıcı elemanı bina hesabına dahil edin.")
-        html_3d = interactive(scene)
-        if hasattr(st, "iframe"):
-            st.iframe(html_3d, height=575)
-        else:
-            components.html(html_3d, height=575, scrolling=True)
-        summary([("Serbest kat", b_floors), ("Akslar", f"{scene['nx']} × {scene['ny']}"),
-                 ("Kat başına kolon", scene["limits"]["S"]), ("Eşleşen eleman", len(scene["marks"]))])
+scene = build_scene(b_floors, b_area, assessment["aggregated_elements"], photo_records)
+with model_slot:
+    card_title(b_name.strip() or b_code.strip() or "Temsili taşıyıcı sistem",
+               "Hasar haritası" if scene["marks"] else "Temsili ön görünüm")
+    if scene["stride"] > 1:
+        st.caption("Yoğun akslarda gri çerçeve seyreltilmiştir. Eşleşen elemanlar korunur.")
+    if scene["issues"]:
+        st.warning("Haritaya yerleştirilemeyen kayıtlar • " + " / ".join(scene["issues"]))
+    if photo_records and not scene["marks"] and not scene["issues"]:
+        st.info("Haritada göstermek için geçerli kodu olan bir taşıyıcı elemanı bina hesabına dahil edin.")
+    scene["area"] = b_area
+    html_3d = interactive(scene)
+    if hasattr(st, "iframe"):
+        st.iframe(html_3d, height=560)
+    else:
+        components.html(html_3d, height=560, scrolling=True)
+    st.caption(NOTICE if photo_records else
+               "Kat sayısı ve taban alanı değiştikçe temsili model güncellenir. Fotoğraf analizinden sonra eşleşen elemanlar burada renklenir.")
+    if photo_records:
         with st.expander("Numaralandırma ve eleman listesi"):
             st.write("Her katta sol alttan başlayarak sağa, sonra üst sıraya ilerleyin. "
                      "Kiriş ve perdelerde önce X, sonra Y doğrultusu gelir. Merdivenler aks gözlerine yerleşir.")

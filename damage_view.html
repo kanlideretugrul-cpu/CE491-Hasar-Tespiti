@@ -1,32 +1,70 @@
 <!doctype html><html lang="tr"><meta charset="utf-8">
 <style>
-*{box-sizing:border-box}body{margin:0;color:#102a43;font:13px system-ui;background:white}
-header,footer,aside{display:flex;align-items:center;gap:9px;flex-wrap:wrap;padding:9px 2px}
-aside{font:12px monospace;color:#45627b;justify-content:space-between}
-button,select{font:inherit;border:1px solid #cfdae3;color:inherit;background:white;padding:7px 11px;border-radius:4px;cursor:pointer}
+*{box-sizing:border-box}body{margin:0;color:#102a43;font:13px Arial,sans-serif;background:white;display:flex;flex-direction:column;height:100vh;min-height:440px;--rule:#dae4ec;--teal:#08796f}
+[hidden],body.preview .analysis{display:none!important}
+header,footer,.group,aside,.datum,#legend,.key{display:flex;align-items:center;gap:8px}
+header,footer{justify-content:space-between;padding:10px 0;flex-wrap:wrap}
+.group{flex-wrap:wrap}
+button,select{font:inherit;border:1px solid #cddbe6;color:inherit;background:white;padding:7px 11px;border-radius:5px;cursor:pointer;height:34px;max-width:100%}
 button:hover,button[aria-pressed=true]{background:#e5f6f4;color:#08756f}
-label{display:flex;align-items:center;gap:3px}input{accent-color:#08756f}
-main{position:relative;border:1px solid #dce3ea;background:linear-gradient(#d5e2ee40 1px,transparent 1px),linear-gradient(90deg,#d5e2ee40 1px,transparent 1px),#f7fafc;background-size:24px 24px}
-canvas{width:100%;height:397px;display:block;cursor:grab;touch-action:none}canvas:active{cursor:grabbing}
-#tip{position:absolute;left:8px;bottom:8px;color:white;background:#102a43ed;padding:8px;pointer-events:none;max-width:94%}
-#legend{display:flex;gap:10px;flex-wrap:wrap}i{display:inline-block;width:9px;height:9px;margin-right:4px}
-@media(max-width:600px){canvas{height:310px}header,footer{font-size:12px;gap:5px}button,select{padding:6px}}
+#rotate{background:#102a43;color:white;border-color:#102a43;min-width:93px}
+#rotate:before{content:"↻";margin-right:7px;font-size:15px}
+#rotate[aria-pressed=true]{background:var(--teal);border-color:var(--teal)}
+label{display:flex;align-items:center;gap:4px;color:#435e74}input{accent-color:var(--teal)}
+article{display:flex;flex:1;min-height:0;border:1px solid var(--rule);border-radius:6px;overflow:hidden}
+main{position:relative;flex:1;min-width:0;min-height:0;background:linear-gradient(#c6d7e437 1px,transparent 1px),linear-gradient(90deg,#c6d7e437 1px,transparent 1px),radial-gradient(#fff,#f2f7fb);background-size:26px 26px,26px 26px,100% 100%}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:grab;touch-action:none}canvas:active{cursor:grabbing}
+aside{width:238px;flex-direction:column;align-items:stretch;gap:12px;padding:18px;border-left:1px solid var(--rule);overflow:auto}
+#stats,.caption{font:600 11px monospace;letter-spacing:.05em;color:var(--teal)}
+#legend{flex-direction:column;align-items:stretch;gap:0}
+.key{border-top:1px solid #edf1f6;padding:8px 0;font-size:12px}
+.key b{margin-left:auto;font:600 13px monospace}
+.key i{width:10px;height:10px;border-radius:2px}
+#tip{font-size:12px;line-height:1.6;color:#476077;padding:12px;background:#f2f7fa;border-left:3px solid var(--teal);overflow-wrap:anywhere;white-space:pre-line}
+#meta{position:absolute;pointer-events:none;left:15px;top:14px;background:#ffffffeb;box-shadow:0 2px 5px #102a430b;border:1px solid var(--rule);padding:10px 13px;border-radius:4px;font:12px/1.7 monospace}
+#meta b{display:block;color:var(--teal);font:600 10px Arial,sans-serif;letter-spacing:.09em}
+#hint{font-size:12px;color:#50687e}#geo{display:flex;gap:20px;font:12px monospace}
+footer{padding:14px 1px 7px}
+@media(max-width:780px){
+ header,footer,.group{font-size:12px;gap:5px}button,select{padding:5px 7px;height:31px}
+ article{flex-direction:column}aside{width:100%;border-left:0;border-top:1px solid var(--rule);padding:8px;display:grid;grid-template-columns:1fr 1fr;gap:5px;align-items:center}
+ #legend{flex-direction:row;justify-content:space-between;grid-column:1/-1;gap:3px}
+ .key{gap:4px;padding:3px 0;font-size:11px;border:0}.key b{font-size:11px}.key i{width:7px;height:7px}
+ #tip{grid-column:1/-1;padding:3px 6px;font-size:11px;white-space:normal}
+ #meta{display:none}#hint{display:none}#geo{font-size:11px;gap:8px;flex-wrap:wrap}#rotate{min-width:75px}
+ #pick{width:100%;min-width:0}#stats{font-size:10px}.key:last-child{display:none}
+}
+select{padding-block:0;line-height:normal}button{padding-block:0}#floor{min-width:112px}
 </style>
-<header><select id="floor" aria-label="Kat"><option value="-1">Tüm katlar</option></select>
-<label><input type="checkbox" checked id="labels">Eleman kodları</label>
-<label><input type="checkbox" id="damaged">Yalnızca hasarlı</label>
-<select id="pick" aria-label="Eleman bilgileri"><option value="">Eleman bul</option></select></header>
-<main><canvas aria-label="Döndürülebilir temsili hasar haritası"></canvas><div id="tip" hidden></div></main>
-<footer><button id="rotate" aria-pressed="false">Döndür</button><button id="plus" aria-label="Yakınlaştır">＋</button><button id="minus" aria-label="Uzaklaştır">−</button><button id="reset">Sıfırla</button><div id="legend"></div></footer>
-<aside><span id="stats"></span><span>Sürükle · Döndür &nbsp; / &nbsp; Tekerlek · Yakınlaştır</span></aside>
+<header><div class="group"><select id="floor" aria-label="Kat"><option value="-1">Tüm katlar</option></select>
+<label class="analysis"><input type="checkbox" checked id="labels">Eleman kodları</label>
+<label class="analysis"><input type="checkbox" id="damaged">Yalnızca hasarlı</label></div>
+<div class="group"><button id="rotate" aria-pressed="false">Döndür</button><button id="plus" aria-label="Yakınlaştır">＋</button><button id="minus" aria-label="Uzaklaştır">−</button><button id="reset">Sıfırla</button></div></header>
+<article><main><canvas aria-label="Döndürülebilir temsili taşıyıcı sistem"></canvas><div id="meta"><b id="mode"></b><span id="size"></span></div></main>
+<aside class="analysis"><span id="stats"></span>
+<select id="pick" aria-label="Eleman bilgileri"><option value="">Eleman bul</option></select>
+<div id="legend"></div><div id="tip"></div></aside></article>
+<footer><div id="geo"></div><span id="hint">Sürükleyerek döndür · Tekerlekle yakınlaştır</span></footer>
 <script>
+
 const scene=__SCENE__;
 const $=id=>document.getElementById(id),canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d');
 const floorName=i=>scene.levels[i]+(/^\d+$/.test(scene.levels[i])?'. Kat':' Kat');
 scene.levels.forEach((_,i)=>$('floor').add(new Option(floorName(i),i)));
 scene.marks.forEach((m,i)=>$('pick').add(new Option(floorName(m.level)+' · '+m.code+' / '+m.grade,i)));
-for(const [g,col] of Object.entries({'Kayıt yok':'#93a7ba',...scene.colors})){
- const node=document.createElement('span');node.innerHTML='<i style="background:'+col+'"></i>'+g;$('legend').append(node)
+const preview=!scene.marks.length;
+document.body.classList.toggle('preview',preview);
+$('mode').textContent=preview?'TEMSİLİ MODEL':'HASAR HARİTASI';
+$('size').textContent=scene.size.slice(0,2).map(n=>n.toLocaleString('tr-TR',{maximumFractionDigits:1})).join(' × ')+' m';
+$('geo').textContent=[scene.levels.length+' kat'+(scene.levels[0]==='Bodrum'?' (bodrum dahil)':''),
+ (scene.area??scene.size[0]*scene.size[1]).toLocaleString('tr-TR')+' m² taban', scene.nx+' × '+scene.ny+' aks',scene.limits.S+' kolon / kat'].join('  ·  ');
+const counts={};
+for(const [g,col] of Object.entries({...scene.colors,'Kayıt yok':'#93a7ba'})){
+ const item=document.createElement('div');item.className='key';
+ const swatch=document.createElement('i');swatch.style.background=col;
+ item.append(swatch,g.length===1?g+' sınıfı':g);
+ if(g.length===1){counts[g]=document.createElement('b');item.append(counts[g])}
+ $('legend').append(item)
 }
 let yaw=.57,tilt=.42,zoom=1,drag=null,spin=false,hits=[],hover=null;
 const [X,Y,Z]=scene.size,story=Z/scene.levels.length;
@@ -46,10 +84,34 @@ function draw(){
    x-=X/2;y-=Y/2;z-=(f<0?0:f*story)+high/2;
    return [w/2+(a*x-b*y)*scale,h/2-((b*x+a*y)*s+c*z)*scale]
  }
- const weight=Math.max(1,Math.min(6,scale*.26));
- ctx.globalAlpha=$('damaged').checked ? .14 : .75;
+ // Draw the foundation and frame from the same projected axes as the marks.
+ const weight=Math.max(1.25,Math.min(8,scale*.35));
+ const base=f<0?0:f*story;
+ const pad=Math.min(X,Y)*.045;
+ const footprint=[[-pad,-pad],[X+pad,-pad],[X+pad,Y+pad],[-pad,Y+pad]];
+ const plate=footprint.map(([x,y])=>project([x,y,base]));
+ function surface(points,color){
+   ctx.beginPath();points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();
+   ctx.fillStyle=color;ctx.fill()
+ }
+ ctx.shadowColor='#243e5e44';ctx.shadowBlur=14;ctx.shadowOffsetY=8;
+ surface(plate.map(([x,y])=>[x,y+5]),'#9badbd');ctx.shadowColor='transparent';
+ surface(plate,'#dde7ef');
+ const faded=$('damaged').checked;
+ const frameColor=scene.marks.length?['#91a9bc','#c5d5e1','#657f96']:['#658199','#a2bace','#355773'];
+ const crowded=scene.frame.length>1100;
  for(const [k,ps] of scene.frame)if(visible(k)){
-   const v=ps[0][2]!==ps[1][2];path(ps.map(project),v?'#93a8bc':'#68859e',v?weight:weight*.87)
+   const vertical=ps[0][2]!==ps[1][2],points=ps.map(project);
+   const outside=ps.every(([x])=>x===0)||ps.every(([y])=>y===0)||
+      ps.every(([x])=>Math.abs(x-X)<.001)||ps.every(([,y])=>Math.abs(y-Y)<.001);
+   const thick=weight*(outside?1.22:.76);
+   ctx.globalAlpha=faded ? .12 : (outside ? .95 : .48);
+   if(crowded){path(points,frameColor[0],thick);continue}
+   const offset=vertical?[1,0]:[0,1];
+   const shifted=k=>points.map(([u,v])=>[u+k*offset[0],v+k*offset[1]]);
+   path(shifted(thick*.19),frameColor[2],thick);
+   path(shifted(-thick*.05),frameColor[0],thick*.79);
+   path(shifted(-thick*.34),frameColor[1],thick*.24)
  }
  ctx.globalAlpha=1;hits=[];
  const selected=$('pick').value;
@@ -72,17 +134,21 @@ function draw(){
     const u=Math.max(1,Math.min(w-width-1,x+(n%2?-width-13:13))),v=y-10+(n%4<2?1:-1)*Math.ceil(n/4)*22;
     if(v<1||v>h-21||occupied.some(([l,t,r])=>v<t+21&&v+21>t&&u<r+3&&u+width+3>l))continue;
     occupied.push([u,v,u+width]);hit.box=[u,v,width];
-    path([[x,y],[u+width/2,v+10]],color,1);ctx.fillStyle=color;ctx.fillRect(u,v,width,20);
+    path([[x,y],[u+width/2,v+10]],color,1);ctx.fillStyle="#ffffff";ctx.fillRect(u-1,v-1,width+2,22);ctx.fillStyle=color;ctx.fillRect(u,v,width,20);
     ctx.fillStyle='white';ctx.fillText(label,u+6,v+14);break
    }
  }
- const m=scene.marks[hover??selected];$('tip').hidden=!m;
+ const m=scene.marks[hover??selected];
+ const tip=$('tip');
+ tip.style.borderColor=m?scene.colors[m.grade]:'#08796f';
+ if(!m)tip.textContent=hits.length?'Ayrıntılar için renkli bir elemanın üzerine gelin veya listeden seçin.':'Bu filtreye uyan eleman yok.';
  if(m){
    const info=[floorName(m.level),m.kind,m.code,'Sınıf '+m.grade,'Fotoğraf '+m.photos.slice(0,5).join(', ')+(m.photos.length>5?' …':'')];
    if(m.evidence.length)info.push('Model '+m.evidence.slice(0,3).join(' · '));
-   $('tip').textContent=info.join('   /   ')
+   $('tip').textContent=info.join('  ·  ')
  }
- $('stats').textContent=scene.nx+' × '+scene.ny+' aks   ·   '+hits.length+' eleman gösteriliyor';
+ $('stats').textContent=hits.length+' / '+scene.marks.length+' ELEMAN';
+ for(const g in counts)counts[g].textContent=hits.filter(hit=>hit.m.grade===g).length;
 }
 function stop(){spin=false;$('rotate').textContent='Döndür';$('rotate').setAttribute('aria-pressed','false')}
 function animate(){if(spin){yaw+=.006;draw();requestAnimationFrame(animate)}}
