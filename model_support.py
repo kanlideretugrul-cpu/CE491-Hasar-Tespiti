@@ -42,7 +42,7 @@ def combined_support(result, members):
 
 
 def percent(value):
-    return f"%{100 * value:.1f}".replace(".", ",") if valid(value) else "—"
+    return f"%{100 * value:.2f}".replace(".", ",") if valid(value) else "—"
 
 
 def region_support(data, result, members, detections, predict):

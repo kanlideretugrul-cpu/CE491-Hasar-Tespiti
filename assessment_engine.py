@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from record_utils import element_code
 from typing import Any
 
 from building_rules import GRADES, TYPES, aggregate, category, exterior, interior
@@ -38,7 +39,7 @@ def extract_structural_element_rows(photo_records: list[dict[str, Any]]) -> list
         grade = rec.get("final_grade")
         etype = rec.get("element_type")
         floor = str(rec.get("floor") or "").strip()
-        code = str(rec.get("element_code") or "").strip() or f"E{idx:02d}"
+        code = element_code(rec.get("element_code")) or f"E{idx:02d}"
         if grade in GRADES and etype in TYPES and floor:
             rows.append(
                 {

@@ -1,5 +1,6 @@
 """Shared schematic coordinates for the interactive and printed inspection views."""
 import json
+from record_utils import element_code
 import math
 import re
 from pathlib import Path
@@ -68,7 +69,7 @@ def build_scene(floors, area, elements, photos):
     refs = {}
     for i, r in enumerate(photos, 1):
         if r.get("include_in_building") and r.get("final_grade") in GRADES:
-            key = (str(r.get("floor")).strip(), str(r.get("element_code")).strip().casefold(), r.get("element_type"))
+            key = (str(r.get("floor")).strip(), element_code(r.get("element_code")).casefold(), r.get("element_type"))
             refs.setdefault(key, []).append(i)
     for e in elements:
         floor, typ, code = e["floor"], e["element_type"], e["element_code"].strip()

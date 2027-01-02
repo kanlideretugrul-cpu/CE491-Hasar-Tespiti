@@ -36,8 +36,8 @@ class DamageMapTests(unittest.TestCase):
 
     def test_unmatched(self):
         s=scene(photo("S1"),photo("S01"),photo("S99"),photo("K01"),photo("</script>"))
-        self.assertEqual(len(s["issues"]),5)
-        self.assertFalse(s["marks"])
+        self.assertEqual(len(s["issues"]),3)
+        self.assertEqual([(m["code"], m["photos"]) for m in s["marks"]], [("S01", [1, 2])])
         self.assertEqual(interactive(s).count("</script>"),1)
 
     def test_capacity(self):

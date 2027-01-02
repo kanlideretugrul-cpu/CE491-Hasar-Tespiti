@@ -3,6 +3,7 @@
 from __future__ import annotations
 import io
 from datetime import datetime
+from record_utils import element_code, report_time
 from pathlib import Path
 from typing import Any
 
@@ -122,10 +123,12 @@ def generate_building_pdf(
     name = clean(b.get("name"), "İsimsiz bina")
     code = clean(b.get("code"))
     address = clean(b.get("address"), "Adres belirtilmedi")
-    date_str = (inspection_dt or datetime.now()).strftime("%d.%m.%Y   %H:%M")
+    date_str = report_time(inspection_dt).strftime("%d.%m.%Y   %H:%M")
     c.setTitle(name + " | Bina Hasar İnceleme Raporu")
     c.setAuthor(clean(inspector_name, "GTÜ • CE491"))
     page = 0
+    photo_records = [dict(r, element_code=element_code(r.get("element_code")) or f"E{i:02d}")
+                     for i, r in enumerate(photo_records, 1)]
     photos = list(enumerate(photo_records, 1))
     elements = assessment["aggregated_elements"]
     counts = assessment["grade_counts"]
@@ -672,7 +675,7 @@ def generate_building_pdf(
                 ),
                 r["final_grade"] if r.get("final_grade") in GRADES else "Kapsam dışı",
                 clean(r.get("priority_finding"), "—"),
-                "%" + num(100 * score, 1) if score is not None else "—",
+                percent(score),
                 width_text(r),
             ]
             if i % 2 == 0:

@@ -4,7 +4,8 @@ from __future__ import annotations
 import io
 from hashlib import sha256
 import re
-from datetime import date, datetime
+from datetime import date
+from record_utils import duplicate_photo, element_code, report_time
 from pathlib import Path
 
 import numpy as np
@@ -74,10 +75,6 @@ def get_cracks():
     return CrackEngine()
 
 
-def percent(x):
-    return "—" if x is None else f"%{100 * x:.2f}"
-
-
 def csv_bytes(frame: pd.DataFrame) -> bytes:
     return frame.to_csv(index=False).encode("utf-8-sig")
 
@@ -117,7 +114,7 @@ def analyze(data: bytes, width: float | None, visuals: bool = True) -> dict:
     result.update(
         support_index=region_support(data, result, base["member_support"], rows, get_engine().predict),
         model3_tahmin=result["nihai_sinif"],
-        yolo_bulgular=", ".join(f"{DAMAGE.get(d['class'], d['class'])} %{100 * d['confidence']:.1f}" for d in rows),
+        yolo_bulgular=", ".join(f"{DAMAGE.get(d['class'], d['class'])} {percent(d['confidence'])}" for d in rows),
     )
     if visuals:
         result["_boxes"] = boxes if rows else None
@@ -450,6 +447,14 @@ with st.container(key="vcard8"):
             try:
                 data = photo.getvalue()
                 h = read_image(data)
+                previous = duplicate_photo(store, pkey, h)
+                if previous is not None:
+                    st.warning(f"{photo.name} ile {previous['filename']} aynı görüntü. "
+                               "Tekrar yüklenen kopya atlandı. Ölçümü ilk kayıttan düzenleyin.")
+                    if pkey in order:
+                        order.remove(pkey)
+                    store.pop(pkey, None)
+                    continue
                 width = parse_optional_width(raw_w)
                 if raw_w and (not width or not np.isfinite(width) or width <= 0):
                     raise ValueError("Pozitif bir çatlak genişliği girin veya boş bırakın.")
@@ -483,6 +488,10 @@ with st.container(key="vcard8"):
 # Render per-photo AI results + manual override & notes
 photo_records: list[dict] = []
 fl_list = floor_choices(b_floors)
+
+def normalize_code(key):
+    st.session_state[key] = element_code(st.session_state[key])
+
 
 def update_default_code(key, number):
     code_key = f"photo_code_{key}"
@@ -558,7 +567,7 @@ if st.session_state["photo_order"]:
                 chosen_code = c_code.text_input(
                     "Eleman Kodu",
                     key=f"photo_code_{pkey}",
-                    placeholder="S01",
+                    placeholder="S01", on_change=normalize_code, args=(f"photo_code_{pkey}",),
                 )
 
                 is_override = chosen_grade != model_display
@@ -594,7 +603,7 @@ if st.session_state["photo_order"]:
 
                 info_bits = []
                 if r.get("oncelikli_bulgu"):
-                    info_bits.append(f"Öncelikli YOLO: **{r['oncelikli_bulgu']}** (%{100 * float(r.get('oncelikli_skor') or 0):.1f})")
+                    info_bits.append(f"Öncelikli YOLO: **{r['oncelikli_bulgu']}** ({percent(r.get('oncelikli_skor'))})")
                 if r.get("kullanilan_mm") is not None:
                     info_bits.append(f"Kullanılan Genişlik: **{float(r['kullanilan_mm']):.3f} mm**")
                 m5_status = r.get("model5_durum")
@@ -628,7 +637,7 @@ if st.session_state["photo_order"]:
                         "manual_override": is_override,
                         "floor": chosen_floor,
                         "element_type": chosen_type,
-                        "element_code": chosen_code.strip() or f"E{idx:02d}",
+                        "element_code": element_code(chosen_code) or f"E{idx:02d}",
                         "include_in_building": bool(include_in_bldg),
                         "user_note": user_note.strip(),
                         "reason": r.get("gerekce", ""),
@@ -810,7 +819,7 @@ with st.container(key="vcardReport"):
     if build_pdf_clicked:
         with st.spinner("PDF raporu oluşturuluyor (harita, 3B bina modeli ve fotoğraflar işleniyor)…"):
             try:
-                now_dt = datetime.now()
+                now_dt = report_time()
                 pdf_bytes = generate_building_pdf(
                     building_info=building_info,
                     exterior_inputs=exterior_inputs,
